@@ -5,6 +5,7 @@ Google → Idealista histórico para evitar detección de DataDome.
 """
 
 import asyncio
+import os
 import random
 import re
 from typing import Optional
@@ -172,6 +173,21 @@ class BrowserManager:
         if proxy_arg:
             browser_args.append(proxy_arg)
 
+        # Ruta explícita al binario (CI: la publica browser-actions/setup-chrome).
+        # Sin ella nodriver elige el primer Chrome/Chromium que encuentre en el
+        # PATH, que en un runner puede no ser el que se ha preparado.
+        chrome_path = os.environ.get("CED_CHROME_PATH") or None
+
+        # El scraper abre Chrome CON ventana (headless=False) a propósito: así
+        # se evita parte de la detección anti-bot. En un servidor sin pantalla
+        # eso exige un display virtual (xvfb-run); sin él Chrome se cierra al
+        # instante y nodriver solo informa de "Failed to connect to browser".
+        if os.name == "posix" and not os.environ.get("DISPLAY"):
+            logger.warning(
+                "DISPLAY no está definido: Chrome con ventana no podrá arrancar. "
+                "En servidores sin pantalla ejecuta el scraper con xvfb-run."
+            )
+
         last_error = None
         for attempt in range(1, max_retries + 1):
             try:
@@ -179,6 +195,7 @@ class BrowserManager:
                     headless=False,
                     lang="es-ES",
                     browser_args=browser_args,
+                    browser_executable_path=chrome_path,
                     sandbox=False,
                 )
                 logger.info(
@@ -193,7 +210,11 @@ class BrowserManager:
                 if attempt < max_retries:
                     await asyncio.sleep(2)
 
-        logger.error(f"Error al iniciar navegador tras {max_retries} intentos: {last_error}")
+        logger.error(
+            f"Error al iniciar navegador tras {max_retries} intentos "
+            f"(DISPLAY={os.environ.get('DISPLAY')!r}, "
+            f"CED_CHROME_PATH={chrome_path!r}): {last_error}"
+        )
         raise last_error
 
     async def search_and_navigate(

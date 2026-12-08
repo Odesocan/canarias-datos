@@ -52,8 +52,26 @@ jobs:
           python-version: "3.12"
           requirements: "Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt"
 
+      # El scraper abre Chrome con ventana (headless=False, ver extract/browser.py)
+      # y un runner no tiene pantalla: sin un display virtual Chrome se cierra al
+      # arrancar y nodriver solo dice "Failed to connect to browser" (cron del
+      # 2026-11-05 y 2026-12-05). Se instala xvfb y el paso de ejecución usa
+      # xvfb-run.
+      - name: Setup Xvfb
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+
+      # 'stable' en lugar de 'latest': 'latest' instalaba un snapshot de
+      # desarrollo de Chromium que cambiaba cada mes (153 -> 161 entre agosto y
+      # diciembre). install-dependencies trae las librerías del sistema que
+      # Chrome necesita.
       - name: Setup Chrome
+        id: setup-chrome
         uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+          install-dependencies: true
 
       - name: Setup R
         uses: ./.github/actions/setup-r-pipeline
@@ -113,7 +131,14 @@ jobs:
             exit 1
           fi
 
-          Rscript "Vivienda/00_maestro.R" --steps=scraping,extraccion,transformacion,modelado,carga --run-scraping=true --with-db="${WITH_DB}"
+          # Ruta exacta del Chrome preparado por setup-chrome (la lee browser.py).
+          export CED_CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
+          echo "Chrome del scraper: ${CED_CHROME_PATH}"
+          "${CED_CHROME_PATH}" --version
+
+          # Display virtual: ver el paso "Setup Xvfb".
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" \
+            Rscript "Vivienda/00_maestro.R" --steps=scraping,extraccion,transformacion,modelado,carga --run-scraping=true --with-db="${WITH_DB}"
 
       - name: Upload raw Idealista data
         if: always()

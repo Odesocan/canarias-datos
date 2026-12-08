@@ -250,6 +250,16 @@ def main():
     try:
         if args.stage in ("extract", "all"):
             records = stage_extract(args)
+            if not records:
+                # Antes el pipeline seguía con 0 registros, exportaba un CSV
+                # vacío y terminaba con código 0; el fallo real (p. ej. el
+                # navegador sin arrancar) solo se veía después, en R, como un
+                # "no lines available in input" que despistaba.
+                logger.error(
+                    "La extracción no ha devuelto ningún registro: se aborta "
+                    "sin exportar un CSV vacío."
+                )
+                sys.exit(1)
         else:
             records = load_raw_data(args.input_file)
 
