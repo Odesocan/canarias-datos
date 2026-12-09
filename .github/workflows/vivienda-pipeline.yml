@@ -46,6 +46,43 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # www.ine.es sirve solo su certificado propio, sin el intermedio de la CA
+      # ("FNMT-RCM / AC Componentes Informáticos"). Los navegadores lo completan
+      # solos, pero libcurl en Linux no, y el paso de extracción de R moría con
+      # "SSL peer certificate or SSH remote key was not OK" al descargar las
+      # hojas del INE (ejecución del 2026-12-09). Se añade ese intermedio, que
+      # cuelga de "AC RAIZ FNMT-RCM" (ya en el almacén público): la
+      # verificación TLS se mantiene, no se desactiva.
+      #
+      # El PEM se obtuvo de la URL "CA Issuers" del propio certificado
+      # (http://www.cert.fnmt.es/certs/ACCOMP.crt) y se comprobó que la cadena
+      # valida contra las raíces de Mozilla. Se fija su huella: si el fichero
+      # cambiara, el paso falla en vez de confiar en algo distinto.
+      - name: Confiar en la CA intermedia de FNMT (www.ine.es)
+        run: |
+          CERT=.github/certs/fnmt-ac-componentes-informaticos.pem
+          ESPERADA="F0:38:42:1F:07:F2:0D:63:A2:0D:36:91:E5:A1:78:AB:84:59:EB:E5:70:C1:64:7B:76:90:55:4E:F2:38:76:AB"
+          ACTUAL=$(openssl x509 -in "${CERT}" -noout -fingerprint -sha256 | cut -d= -f2)
+          if [ "${ACTUAL}" != "${ESPERADA}" ]; then
+            echo "::error::La huella de ${CERT} (${ACTUAL}) no es la esperada (${ESPERADA})."
+            exit 1
+          fi
+          sudo cp "${CERT}" /usr/local/share/ca-certificates/fnmt-ac-componentes-informaticos.crt
+          sudo update-ca-certificates
+
+          # Comprobación temprana: si la cadena no valida, se falla aquí, en
+          # segundos, y no tras media hora de scraping. El código HTTP da igual
+          # (el INE a veces responde 503); importa el resultado de la
+          # verificación TLS, y que haya habido conexión (código distinto de 000).
+          RESULTADO=$(curl -sS -o /dev/null --max-time 30 -w '%{ssl_verify_result} %{http_code}' https://www.ine.es/ || true)
+          echo "www.ine.es -> verificación TLS / HTTP: ${RESULTADO}"
+          VERIFICACION="${RESULTADO%% *}"
+          HTTP="${RESULTADO##* }"
+          if [ "${VERIFICACION}" != "0" ] || [ "${HTTP}" = "000" ]; then
+            echo "::error::No se pudo verificar el certificado de www.ine.es (resultado: ${RESULTADO})."
+            exit 1
+          fi
+
       - name: Setup Python
         uses: ./.github/actions/setup-python-pipeline
         with:
@@ -130,6 +167,10 @@ jobs:
             echo "::error::${CED_PYTHON_BIN} no puede importar 'nodriver'. Es el intérprete con el que R lanzará el scraper, y no es aquel en el que se instaló Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt."
             exit 1
           fi
+
+          # R descarga las hojas del INE con libcurl: se le indica el almacén del
+          # sistema, que ya incluye el intermedio de FNMT (paso anterior).
+          export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
           # Ruta exacta del Chrome preparado por setup-chrome (la lee browser.py).
           export CED_CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
