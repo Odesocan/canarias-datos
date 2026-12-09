@@ -459,6 +459,13 @@ class BrowserManager:
                     )
                     return False
 
+            # Cloudflare muestra a veces "Just a moment..." en lugar de la
+            # página: hay que superarlo antes de buscar nada en ella.
+            if not await self._superar_desafio():
+                self.nav_timeout = True
+                await self.dump_diagnostics(f"desafio_{slug or 'ccaa'}")
+                return False
+
             # Aceptar cookies Idealista
             await self._accept_cookies()
 
@@ -500,6 +507,69 @@ class BrowserManager:
         except Exception as e:
             logger.warning(f"Error en búsqueda/navegación: {e}")
             return False
+
+    async def _es_desafio(self) -> bool:
+        """
+        True si la pestaña muestra el desafío de seguridad de Cloudflare
+        ("Just a moment...") en lugar de la página de Idealista. Si ni siquiera
+        responde a `evaluate`, tampoco es la página real.
+        """
+        try:
+            titulo = (await self._page.evaluate("document.title") or "").lower()
+        except Exception:
+            return True
+        return any(
+            marca in titulo
+            for marca in (
+                "just a moment",
+                "un momento",
+                "attention required",
+                "checking your browser",
+            )
+        )
+
+    async def _superar_desafio(self) -> bool:
+        """
+        Espera a que se resuelva el desafío de Cloudflare y, si no avanza,
+        recarga la página. Devuelve True si llega la página real.
+        """
+        if not await self._es_desafio():
+            return True
+
+        try:
+            url = await self._page.evaluate("window.location.href") or ""
+        except Exception:
+            url = ""
+
+        loop = asyncio.get_running_loop()
+        recargas = self.config.desafio_reintentos
+        for intento in range(recargas + 1):
+            logger.warning(
+                "Desafío de seguridad de Cloudflare: esperando "
+                f"{self.config.desafio_espera}s (intento {intento + 1}/{recargas + 1})"
+            )
+            fin = loop.time() + self.config.desafio_espera
+            while loop.time() < fin:
+                await asyncio.sleep(2)
+                if not await self._es_desafio():
+                    logger.info("Desafío de seguridad superado")
+                    await asyncio.sleep(random.uniform(1, 2))
+                    return True
+
+            if intento == recargas or not url:
+                break
+            logger.warning("Desafío sin resolver: recargando la página")
+            try:
+                self._page = await self._goto(url)
+            except Exception as e:
+                logger.warning(f"No se pudo recargar: {type(e).__name__}: {e}")
+            await asyncio.sleep(random.uniform(3, 5))
+            if not await self._es_desafio():
+                logger.info("Desafío de seguridad superado tras recargar")
+                return True
+
+        logger.error("El desafío de seguridad de Cloudflare no se resolvió")
+        return False
 
     async def _find_idealista_link(self, slug: str = ""):
         """
