@@ -46,6 +46,7 @@ class ScraperConfig:
     # (p. ej. una pantalla anti-bot que nunca se resuelve) cuelga el scraper
     # hasta el timeout del job: en CI se llegaron a perder 4 horas por esto.
     navegacion_timeout: int = 60       # una navegación (browser.get)
+    comando_timeout: int = 30          # un comando CDP (find, evaluate...)
     comunidad_timeout: int = 300       # una comunidad completa
     extraccion_timeout: int = 3600     # la extracción entera (las 19 comunidades)
     diagnostico_timeout: int = 20      # volcar captura + HTML al fallar

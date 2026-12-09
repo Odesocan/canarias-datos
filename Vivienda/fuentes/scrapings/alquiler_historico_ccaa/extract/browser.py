@@ -5,6 +5,7 @@ Google → Idealista histórico para evitar detección de DataDome.
 """
 
 import asyncio
+import inspect
 import os
 import random
 import re
@@ -19,6 +20,41 @@ from utils.logger import setup_logger
 from utils.proxy_manager import ProxyManager
 
 logger = setup_logger("browser")
+
+
+class _TimedTab:
+    """
+    Envuelve una pestaña de nodriver para que ninguna llamada asíncrona pueda
+    quedarse esperando para siempre. El `timeout=` de `Tab.find` solo se mira
+    entre iteraciones: si la llamada CDP interna no responde, `find` no vuelve
+    nunca. Así se vio en CI (la página de Idealista ya cargada y el scraper
+    4 horas parado). Aquí cada llamada tiene un tope y, al vencer, el log dice
+    cuál era.
+    """
+
+    def __init__(self, tab, timeout: float):
+        self._tab = tab
+        self._timeout = timeout
+
+    def __getattr__(self, name):
+        attr = getattr(self._tab, name)
+        if not inspect.iscoroutinefunction(attr):
+            return attr
+
+        async def con_tope(*args, **kwargs):
+            # `find(..., timeout=N)` ya espera hasta N s por su cuenta.
+            limite = max(self._timeout, (kwargs.get("timeout") or 0) + 5)
+            try:
+                return await asyncio.wait_for(attr(*args, **kwargs), limite)
+            except asyncio.TimeoutError:
+                detalle = ", ".join(repr(a)[:60] for a in args)
+                logger.warning(
+                    f"Comando del navegador sin respuesta tras {limite:.0f}s: "
+                    f"{name}({detalle})"
+                )
+                raise
+
+        return con_tope
 
 
 # ── Comportamiento humano ─────────────────────────────────────────────────────
@@ -230,9 +266,10 @@ class BrowserManager:
         se resuelve eso cuelga el scraper indefinidamente.
         Lanza asyncio.TimeoutError si se supera `navegacion_timeout`.
         """
-        return await asyncio.wait_for(
+        tab = await asyncio.wait_for(
             self._browser.get(url), timeout=self.config.navegacion_timeout
         )
+        return _TimedTab(tab, self.config.comando_timeout)
 
     async def dump_diagnostics(self, etiqueta: str) -> None:
         """

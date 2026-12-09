@@ -28,6 +28,28 @@ from utils.proxy_manager import ProxyManager
 logger = setup_logger("scraper")
 
 
+def _donde_esta_parada(tarea: "asyncio.Task") -> str:
+    """
+    Cadena de `await` pendientes de una tarea (de fuera adentro), para saber en
+    qué línea concreta se ha quedado colgada antes de cancelarla.
+    """
+    marcos = []
+    coro = tarea.get_coro()
+    while coro is not None:
+        marco = (
+            getattr(coro, "cr_frame", None)
+            or getattr(coro, "gi_frame", None)
+            or getattr(coro, "ag_frame", None)
+        )
+        if marco is not None:
+            marcos.append(
+                f"{Path(marco.f_code.co_filename).name}:{marco.f_lineno} "
+                f"{marco.f_code.co_name}"
+            )
+        coro = getattr(coro, "cr_await", None) or getattr(coro, "gi_yieldfrom", None)
+    return " -> ".join(marcos) or "desconocido"
+
+
 class HistoricoScraper:
     """
     Scraper de histórico de precios de alquiler de Idealista.
@@ -154,16 +176,22 @@ class HistoricoScraper:
                         if ccaa != batch[0]:
                             self.rate_limiter.wait_between_municipios()
 
-                        try:
-                            records = await asyncio.wait_for(
-                                self._scrape_comunidad(ccaa),
-                                timeout=self.config.comunidad_timeout,
-                            )
-                        except asyncio.TimeoutError:
+                        tarea = asyncio.ensure_future(
+                            self._scrape_comunidad(ccaa)
+                        )
+                        hechas, _ = await asyncio.wait(
+                            {tarea}, timeout=self.config.comunidad_timeout
+                        )
+                        if tarea in hechas:
+                            records = tarea.result()
+                        else:
                             logger.error(
                                 f"  Timeout ({self.config.comunidad_timeout}s) "
-                                f"en {ccaa['nombre']}: la página no responde."
+                                f"en {ccaa['nombre']}: parada en "
+                                f"{_donde_esta_parada(tarea)}"
                             )
+                            tarea.cancel()
+                            await asyncio.wait({tarea}, timeout=10)
                             await self.browser.dump_diagnostics(
                                 f"comunidad_{ccaa['slug_idealista']}"
                             )
