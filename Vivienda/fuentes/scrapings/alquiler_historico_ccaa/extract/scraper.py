@@ -67,7 +67,21 @@ class HistoricoScraper:
         municipios: Optional[List[Dict]] = None,
     ) -> List[Dict[str, Any]]:
         """Ejecuta la extracción completa (punto de entrada síncrono)."""
-        return asyncio.run(self._run_async(municipios))
+        # Tope duro por encima del blando (`extraccion_timeout`, que se revisa
+        # entre comunidades): cubre pausas largas del rate limiter o un await
+        # que no vuelva. Se devuelve lo extraído hasta ese momento.
+        limite = self.config.extraccion_timeout + 120
+        try:
+            return asyncio.run(
+                asyncio.wait_for(self._run_async(municipios), timeout=limite)
+            )
+        except asyncio.TimeoutError:
+            logger.error(
+                f"Extracción abortada: superó el tope duro de {limite}s. "
+                f"Se conservan {len(self._all_records)} registros."
+            )
+            self._save_consolidated()
+            return self._all_records
 
     async def _run_async(
         self,
@@ -95,9 +109,15 @@ class HistoricoScraper:
         ]
 
         global_idx = 0
+        loop = asyncio.get_running_loop()
+        limite_total = loop.time() + self.config.extraccion_timeout
+        fallos_seguidos = 0
+        abortada = False
 
         try:
             for batch_num, batch in enumerate(batches, 1):
+                if abortada:
+                    break
                 logger.info(
                     f"=== Sesión {batch_num}/{len(batches)} "
                     f"({len(batch)} comunidades) ==="
@@ -116,6 +136,14 @@ class HistoricoScraper:
 
                 try:
                     for ccaa in batch:
+                        if loop.time() > limite_total:
+                            logger.error(
+                                f"Se agotó el tiempo total de extracción "
+                                f"({self.config.extraccion_timeout}s): se "
+                                "abandonan las comunidades pendientes."
+                            )
+                            abortada = True
+                            break
                         global_idx += 1
                         logger.info(
                             f"[{global_idx}/{total}] Procesando: "
@@ -126,7 +154,39 @@ class HistoricoScraper:
                         if ccaa != batch[0]:
                             self.rate_limiter.wait_between_municipios()
 
-                        records = await self._scrape_comunidad(ccaa)
+                        try:
+                            records = await asyncio.wait_for(
+                                self._scrape_comunidad(ccaa),
+                                timeout=self.config.comunidad_timeout,
+                            )
+                        except asyncio.TimeoutError:
+                            logger.error(
+                                f"  Timeout ({self.config.comunidad_timeout}s) "
+                                f"en {ccaa['nombre']}: la página no responde."
+                            )
+                            await self.browser.dump_diagnostics(
+                                f"comunidad_{ccaa['slug_idealista']}"
+                            )
+                            records = None
+
+                        if records is None:
+                            fallos_seguidos += 1
+                        else:
+                            fallos_seguidos = 0
+
+                        if (
+                            records is None
+                            and fallos_seguidos >= self.config.max_fallos_seguidos
+                        ):
+                            logger.error(
+                                f"{fallos_seguidos} comunidades seguidas sin "
+                                "respuesta: bloqueo probable (IP de centro de "
+                                "datos, CAPTCHA o anti-bot). Se aborta la "
+                                "extracción en lugar de agotar el tiempo."
+                            )
+                            self._failed.append(ccaa["nombre"])
+                            abortada = True
+                            break
 
                         if records is None:
                             # Error de conexión — reiniciar navegador
@@ -200,6 +260,13 @@ class HistoricoScraper:
         try:
             # Buscar en Google y navegar al resultado
             if not await self.browser.search_and_navigate(query, slug):
+                # Timeout de navegación: la pestaña quedó cargando algo que no
+                # termina. None = fallo de conexión: el bucle lo cuenta como
+                # fallo y reinicia el navegador.
+                if self.browser.nav_timeout:
+                    logger.error(f"  Navegación sin respuesta en {nombre}")
+                    return None
+
                 # Verificar si fue un CAPTCHA
                 if await self.browser.check_captcha():
                     logger.error(

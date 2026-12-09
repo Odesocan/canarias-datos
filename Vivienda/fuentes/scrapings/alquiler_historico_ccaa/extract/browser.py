@@ -8,11 +8,13 @@ import asyncio
 import os
 import random
 import re
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 import nodriver as uc
 
-from config.settings import ScraperConfig
+from config.settings import RAW_DIR, ScraperConfig
 from utils.logger import setup_logger
 from utils.proxy_manager import ProxyManager
 
@@ -148,6 +150,10 @@ class BrowserManager:
         self.proxy_manager = proxy_manager
         self._browser = None
         self._page = None
+        # True si la última búsqueda terminó por timeout de navegación (no por
+        # "sin datos"): el scraper lo usa para contarlo como fallo y reiniciar
+        # el navegador, que puede haberse quedado con la pestaña colgada.
+        self.nav_timeout = False
 
     def _random_search_query(self, region: str) -> str:
         """Genera una consulta de búsqueda variada para parecer natural."""
@@ -217,6 +223,86 @@ class BrowserManager:
         )
         raise last_error
 
+    async def _goto(self, url: str):
+        """
+        Navega a `url` con un tope de tiempo. `browser.get` espera sin límite
+        a que la página termine de cargar; ante una pantalla anti-bot que nunca
+        se resuelve eso cuelga el scraper indefinidamente.
+        Lanza asyncio.TimeoutError si se supera `navegacion_timeout`.
+        """
+        return await asyncio.wait_for(
+            self._browser.get(url), timeout=self.config.navegacion_timeout
+        )
+
+    async def dump_diagnostics(self, etiqueta: str) -> None:
+        """
+        Guarda captura y HTML de lo que ve el navegador, para poder saber
+        después qué página bloqueó el scraper (CAPTCHA, DataDome, consentimiento
+        de Google...). Nunca lanza ni se queda colgado: tiene su propio tope.
+        """
+        try:
+            await asyncio.wait_for(
+                self._dump_diagnostics(etiqueta),
+                timeout=self.config.diagnostico_timeout,
+            )
+        except Exception as e:  # incluye TimeoutError; no la cancelación
+            logger.warning(
+                f"No se pudo volcar el diagnóstico ({etiqueta}): "
+                f"{type(e).__name__}: {e}"
+            )
+
+    async def _dump_diagnostics(self, etiqueta: str) -> None:
+        debug_dir = Path(RAW_DIR).parent / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        base = re.sub(r"[^A-Za-z0-9_-]+", "_", etiqueta)[:60] or "diag"
+
+        # Tras una navegación colgada `self._page` sigue siendo la pestaña
+        # anterior; la pestaña principal es la que realmente está cargando.
+        tabs = []
+        for tab in (self._page, getattr(self._browser, "main_tab", None)):
+            if tab is not None and all(tab is not t for t in tabs):
+                tabs.append(tab)
+
+        for i, tab in enumerate(tabs):
+            stem = debug_dir / f"{base}_{ts}_tab{i}"
+            url = title = ""
+            try:
+                url = await tab.evaluate("window.location.href") or ""
+                title = await tab.evaluate("document.title") or ""
+            except Exception:
+                pass
+            html = ""
+            try:
+                html = await tab.get_content() or ""
+                stem.with_suffix(".html").write_text(html, encoding="utf-8")
+            except Exception as e:
+                logger.debug(f"Diagnóstico: sin HTML ({e})")
+            try:
+                await tab.save_screenshot(str(stem.with_suffix(".png")), format="png")
+            except Exception as e:
+                logger.debug(f"Diagnóstico: sin captura ({e})")
+
+            low = html.lower()
+            indicios = [
+                nombre
+                for nombre, marca in (
+                    ("DataDome", "captcha-delivery.com"),
+                    ("reCAPTCHA", "recaptcha"),
+                    ("Google 'tráfico inusual'", "unusual traffic"),
+                    ("Google 'sorry'", "/sorry/"),
+                    ("Cloudflare", "just a moment"),
+                    ("access denied", "access denied"),
+                    ("consentimiento", "consent.google"),
+                )
+                if marca in low
+            ]
+            logger.warning(
+                f"Diagnóstico [{etiqueta}] pestaña {i}: URL={url!r} "
+                f"título={title!r} html={len(html):,} chars "
+                f"indicios={indicios or 'ninguno'} -> {stem}.*"
+            )
+
     async def search_and_navigate(
         self, search_query: str, slug: str = ""
     ) -> bool:
@@ -234,9 +320,10 @@ class BrowserManager:
         if not self._browser:
             raise RuntimeError("Navegador no iniciado.")
 
+        self.nav_timeout = False
         try:
             # 1. Ir a Google
-            self._page = await self._browser.get("https://www.google.com")
+            self._page = await self._goto("https://www.google.com")
             await asyncio.sleep(random.uniform(2, 3.5))
 
             # Aceptar cookies de Google
@@ -305,7 +392,7 @@ class BrowserManager:
                         f"Google no surface enlace CCAA, probando: {direct_url}"
                     )
                     try:
-                        self._page = await self._browser.get(direct_url)
+                        self._page = await self._goto(direct_url)
                         await asyncio.sleep(random.uniform(3, 5))
                         title = await self._page.evaluate("document.title") or ""
                         if "no encontrada" in title.lower() or "not found" in title.lower():
@@ -315,6 +402,16 @@ class BrowserManager:
                             continue
                         reached = True
                         break
+                    except asyncio.TimeoutError:
+                        logger.error(
+                            f"Timeout ({self.config.navegacion_timeout}s) "
+                            f"navegando a {direct_url}"
+                        )
+                        self.nav_timeout = True
+                        await self.dump_diagnostics(f"navegacion_{candidate}")
+                        # La pestaña sigue cargando: probar otro slug en ella
+                        # no tiene sentido, se abandona la comunidad.
+                        return False
                     except Exception as e:
                         logger.error(f"Error navegando a {candidate}: {e}")
                         continue
@@ -355,6 +452,14 @@ class BrowserManager:
             logger.info("Tabla de histórico cargada correctamente")
             return True
 
+        except asyncio.TimeoutError:
+            logger.error(
+                f"Timeout ({self.config.navegacion_timeout}s) en la "
+                "búsqueda/navegación"
+            )
+            self.nav_timeout = True
+            await self.dump_diagnostics("busqueda")
+            return False
         except Exception as e:
             logger.warning(f"Error en búsqueda/navegación: {e}")
             return False

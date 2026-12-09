@@ -42,6 +42,19 @@ class ScraperConfig:
     # Timeout para carga de página (segundos)
     page_timeout: int = 30
 
+    # Tiempos máximos (segundos). Sin ellos, una página que se queda cargando
+    # (p. ej. una pantalla anti-bot que nunca se resuelve) cuelga el scraper
+    # hasta el timeout del job: en CI se llegaron a perder 4 horas por esto.
+    navegacion_timeout: int = 60       # una navegación (browser.get)
+    comunidad_timeout: int = 300       # una comunidad completa
+    extraccion_timeout: int = 3600     # la extracción entera (las 19 comunidades)
+    diagnostico_timeout: int = 20      # volcar captura + HTML al fallar
+
+    # Si fallan o se agotan N comunidades seguidas lo más probable es un
+    # bloqueo, no un problema puntual: se aborta en vez de gastar el tiempo
+    # restante en cada comunidad.
+    max_fallos_seguidos: int = 3
+
     # Reintentos por comunidad fallida
     max_retries: int = 2
 

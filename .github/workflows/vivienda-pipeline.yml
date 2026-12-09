@@ -150,6 +150,7 @@ jobs:
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/processed/*.csv
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/raw/*.json
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/logs/*.log
+            Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/debug/*
           if-no-files-found: ignore
 
       - name: Upload Vivienda outputs

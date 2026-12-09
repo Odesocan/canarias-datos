@@ -1,0 +1,42 @@
+2026-12-09 11:02:53 | INFO     | scraper._run_async:99 | Iniciando extracción de 5 comunidades | rotación cada 10 comunidades
+2026-12-09 11:02:53 | INFO     | scraper._run_async:121 | === Sesión 1/1 (5 comunidades) ===
+2026-12-09 11:02:53 | WARNING  | browser.start:192 | DISPLAY no está definido: Chrome con ventana no podrá arrancar. En servidores sin pantalla ejecuta el scraper con xvfb-run.
+2026-12-09 11:02:53 | INFO     | browser.start:207 | Navegador iniciado (nodriver) — viewport 1366x768
+2026-12-09 11:02:53 | INFO     | scraper._run_async:148 | [1/5] Procesando: C3
+2026-12-09 11:02:53 | WARNING  | browser.search_and_navigate:464 | Error en búsqueda/navegación: 'NoneType' object has no attribute 'find'
+2026-12-09 11:02:53 | INFO     | scraper._run_async:215 |   -> Sin datos para C3
+2026-12-09 11:02:53 | INFO     | scraper._run_async:148 | [2/5] Procesando: C2
+2026-12-09 11:02:53 | WARNING  | browser.search_and_navigate:464 | Error en búsqueda/navegación: 'NoneType' object has no attribute 'find'
+2026-12-09 11:02:53 | INFO     | scraper._run_async:215 |   -> Sin datos para C2
+2026-12-09 11:02:53 | INFO     | scraper._run_async:148 | [3/5] Procesando: C4
+2026-12-09 11:02:54 | WARNING  | browser.search_and_navigate:464 | Error en búsqueda/navegación: 'NoneType' object has no attribute 'find'
+2026-12-09 11:02:54 | INFO     | scraper._run_async:215 |   -> Sin datos para C4
+2026-12-09 11:02:54 | INFO     | scraper._run_async:148 | [4/5] Procesando: C1
+2026-12-09 11:02:54 | WARNING  | browser.search_and_navigate:464 | Error en búsqueda/navegación: 'NoneType' object has no attribute 'find'
+2026-12-09 11:02:54 | INFO     | scraper._run_async:215 |   -> Sin datos para C1
+2026-12-09 11:02:54 | INFO     | scraper._run_async:148 | [5/5] Procesando: C0
+2026-12-09 11:02:54 | WARNING  | browser.search_and_navigate:464 | Error en búsqueda/navegación: 'NoneType' object has no attribute 'find'
+2026-12-09 11:02:54 | INFO     | scraper._run_async:215 |   -> Sin datos para C0
+2026-12-09 11:02:54 | INFO     | browser.stop:829 | Navegador cerrado.
+2026-12-09 11:02:54 | INFO     | scraper._save_consolidated:369 | Dataset consolidado guardado: /var/folders/8p/dhxngyy16_q03bsbkhdh285c0000gn/T/tmp2o2bc2lv/raw/consolidado_20261209_110254.json
+2026-12-09 11:02:54 | INFO     | scraper._run_async:236 | Extracción completada: 0 registros totales | 0 comunidades con datos | 5 sin datos | 0 fallidas
+2026-12-09 11:03:02 | INFO     | scraper._run_async:99 | Iniciando extracción de 5 comunidades | rotación cada 10 comunidades
+2026-12-09 11:03:02 | INFO     | scraper._run_async:121 | === Sesión 1/1 (5 comunidades) ===
+2026-12-09 11:03:02 | WARNING  | browser.start:192 | DISPLAY no está definido: Chrome con ventana no podrá arrancar. En servidores sin pantalla ejecuta el scraper con xvfb-run.
+2026-12-09 11:03:02 | INFO     | browser.start:207 | Navegador iniciado (nodriver) — viewport 1920x1080
+2026-12-09 11:03:02 | INFO     | scraper._run_async:148 | [1/5] Procesando: C1
+2026-12-09 11:03:03 | ERROR    | browser.search_and_navigate:456 | Timeout (1s) en la búsqueda/navegación
+2026-12-09 11:03:03 | WARNING  | browser._dump_diagnostics:300 | Diagnóstico [busqueda] pestaña 0: URL='https://www.idealista.com/x' título='Un momento' html=33 chars indicios=['DataDome'] -> /var/folders/8p/dhxngyy16_q03bsbkhdh285c0000gn/T/tmpv37rk5bc/debug/busqueda_20261209_110303_tab0.*
+2026-12-09 11:03:03 | ERROR    | scraper._scrape_comunidad:267 |   Navegación sin respuesta en C1
+2026-12-09 11:03:03 | WARNING  | scraper._run_async:193 | Conexión perdida, reiniciando navegador...
+2026-12-09 11:03:03 | INFO     | browser.stop:829 | Navegador cerrado.
+2026-12-09 11:03:03 | WARNING  | browser.start:192 | DISPLAY no está definido: Chrome con ventana no podrá arrancar. En servidores sin pantalla ejecuta el scraper con xvfb-run.
+2026-12-09 11:03:03 | INFO     | browser.start:207 | Navegador iniciado (nodriver) — viewport 1366x768
+2026-12-09 11:03:03 | INFO     | scraper._run_async:148 | [2/5] Procesando: C4
+2026-12-09 11:03:04 | ERROR    | browser.search_and_navigate:456 | Timeout (1s) en la búsqueda/navegación
+2026-12-09 11:03:04 | WARNING  | browser._dump_diagnostics:300 | Diagnóstico [busqueda] pestaña 0: URL='https://www.idealista.com/x' título='Un momento' html=33 chars indicios=['DataDome'] -> /var/folders/8p/dhxngyy16_q03bsbkhdh285c0000gn/T/tmpv37rk5bc/debug/busqueda_20261209_110304_tab0.*
+2026-12-09 11:03:04 | ERROR    | scraper._scrape_comunidad:267 |   Navegación sin respuesta en C4
+2026-12-09 11:03:04 | ERROR    | scraper._run_async:181 | 2 comunidades seguidas sin respuesta: bloqueo probable (IP de centro de datos, CAPTCHA o anti-bot). Se aborta la extracción en lugar de agotar el tiempo.
+2026-12-09 11:03:04 | INFO     | browser.stop:829 | Navegador cerrado.
+2026-12-09 11:03:04 | INFO     | scraper._save_consolidated:369 | Dataset consolidado guardado: /var/folders/8p/dhxngyy16_q03bsbkhdh285c0000gn/T/tmpv37rk5bc/raw/consolidado_20261209_110304.json
+2026-12-09 11:03:04 | INFO     | scraper._run_async:236 | Extracción completada: 0 registros totales | 0 comunidades con datos | 0 sin datos | 2 fallidas
