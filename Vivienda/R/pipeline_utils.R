@@ -457,15 +457,21 @@ transform_salario_mediano <- function(raw) {
   ) |>
     dplyr::mutate(
       ccaa = normalize_ccaa_name(.data$ccaa),
+      # El INE etiquetaba el total como "Total" y, desde la edición con datos de
+      # 2024, como "Ambos sexos"; se aceptan las dos.
       genero = dplyr::recode(
         tolower(.data$genero),
         "total" = "total",
+        "ambos sexos" = "total",
         "hombres" = "hombres",
         "mujeres" = "mujeres"
       )
     ) |>
     dplyr::filter(
-      .data$variable == "50",
+      # La mediana era la variable "50" (percentil 50) y ahora viene como
+      # "Mediana". Sin aceptar ambas, la tabla se queda sin filas y el pipeline
+      # se detiene más adelante con "salario_destinado fuera de escala".
+      tolower(.data$variable) %in% c("50", "mediana"),
       .data$ccaa %in% official_ccaa_levels(),
       .data$genero %in% c("hombres", "mujeres", "total"),
       !is.na(.data$salario_mediano)
