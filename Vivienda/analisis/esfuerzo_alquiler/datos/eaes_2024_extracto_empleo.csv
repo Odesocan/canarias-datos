@@ -1,0 +1,109 @@
+serie_cod,serie_nombre,territorio_cod,territorio,genero,estadistico,anyo,valor
+EAES741,Ambos géneros. Total Nacional. Dato base. Media. ,00,Total Nacional,Ambos géneros,Media,2024,29540.26
+EAES738,Ambos géneros. Total Nacional. Dato base. Mediana. ,00,Total Nacional,Ambos géneros,Mediana,2024,24497.17
+EAES525,Hombres. Total Nacional. Dato base. Media. ,00,Total Nacional,Hombres,Media,2024,32057.55
+EAES522,Hombres. Total Nacional. Dato base. Mediana. ,00,Total Nacional,Hombres,Mediana,2024,26376.88
+EAES633,Mujeres. Total Nacional. Dato base. Media. ,00,Total Nacional,Mujeres,Media,2024,26904.9
+EAES630,Mujeres. Total Nacional. Dato base. Mediana. ,00,Total Nacional,Mujeres,Mediana,2024,22087.71
+EAES735,Ambos géneros. Andalucía. Dato base. Media. ,01,Andalucía,Ambos géneros,Media,2024,26089.7
+EAES732,Ambos géneros. Andalucía. Dato base. Mediana. ,01,Andalucía,Ambos géneros,Mediana,2024,21557.4
+EAES519,Hombres. Andalucía. Dato base. Media. ,01,Andalucía,Hombres,Media,2024,28295.53
+EAES516,Hombres. Andalucía. Dato base. Mediana. ,01,Andalucía,Hombres,Mediana,2024,23271.03
+EAES627,Mujeres. Andalucía. Dato base. Media. ,01,Andalucía,Mujeres,Media,2024,23679.2
+EAES624,Mujeres. Andalucía. Dato base. Mediana. ,01,Andalucía,Mujeres,Mediana,2024,18943.69
+EAES729,Ambos géneros. Aragón. Dato base. Media. ,02,Aragón,Ambos géneros,Media,2024,28061.94
+EAES726,Ambos géneros. Aragón. Dato base. Mediana. ,02,Aragón,Ambos géneros,Mediana,2024,24936.2
+EAES513,Hombres. Aragón. Dato base. Media. ,02,Aragón,Hombres,Media,2024,31123.18
+EAES510,Hombres. Aragón. Dato base. Mediana. ,02,Aragón,Hombres,Mediana,2024,27408.0
+EAES621,Mujeres. Aragón. Dato base. Media. ,02,Aragón,Mujeres,Media,2024,24796.94
+EAES618,Mujeres. Aragón. Dato base. Mediana. ,02,Aragón,Mujeres,Mediana,2024,21775.86
+EAES723,"Ambos géneros. Asturias, Principado de. Dato base. Media. ",03,Principado de Asturias,Ambos géneros,Media,2024,28562.31
+EAES720,"Ambos géneros. Asturias, Principado de. Dato base. Mediana. ",03,Principado de Asturias,Ambos géneros,Mediana,2024,24196.64
+EAES507,"Hombres. Asturias, Principado de. Dato base. Media. ",03,Principado de Asturias,Hombres,Media,2024,31852.13
+EAES504,"Hombres. Asturias, Principado de. Dato base. Mediana. ",03,Principado de Asturias,Hombres,Mediana,2024,27512.03
+EAES615,"Mujeres. Asturias, Principado de. Dato base. Media. ",03,Principado de Asturias,Mujeres,Media,2024,25414.38
+EAES612,"Mujeres. Asturias, Principado de. Dato base. Mediana. ",03,Principado de Asturias,Mujeres,Mediana,2024,19573.53
+EAES717,"Ambos géneros. Balears, Illes. Dato base. Media. ",04,Illes Balears,Ambos géneros,Media,2024,29075.06
+EAES714,"Ambos géneros. Balears, Illes. Dato base. Mediana. ",04,Illes Balears,Ambos géneros,Mediana,2024,24962.01
+EAES501,"Hombres. Balears, Illes. Dato base. Media. ",04,Illes Balears,Hombres,Media,2024,30172.85
+EAES498,"Hombres. Balears, Illes. Dato base. Mediana. ",04,Illes Balears,Hombres,Mediana,2024,25194.96
+EAES609,"Mujeres. Balears, Illes. Dato base. Media. ",04,Illes Balears,Mujeres,Media,2024,27886.01
+EAES606,"Mujeres. Balears, Illes. Dato base. Mediana. ",04,Illes Balears,Mujeres,Mediana,2024,24481.98
+EAES711,Ambos géneros. Canarias. Dato base. Media. ,05,Canarias,Ambos géneros,Media,2024,25120.38
+EAES708,Ambos géneros. Canarias. Dato base. Mediana. ,05,Canarias,Ambos géneros,Mediana,2024,20631.84
+EAES495,Hombres. Canarias. Dato base. Media. ,05,Canarias,Hombres,Media,2024,25924.13
+EAES492,Hombres. Canarias. Dato base. Mediana. ,05,Canarias,Hombres,Mediana,2024,21030.5
+EAES603,Mujeres. Canarias. Dato base. Media. ,05,Canarias,Mujeres,Media,2024,24299.07
+EAES600,Mujeres. Canarias. Dato base. Mediana. ,05,Canarias,Mujeres,Mediana,2024,20110.65
+EAES705,Ambos géneros. Cantabria. Dato base. Media. ,06,Cantabria,Ambos géneros,Media,2024,27097.17
+EAES702,Ambos géneros. Cantabria. Dato base. Mediana. ,06,Cantabria,Ambos géneros,Mediana,2024,23246.78
+EAES489,Hombres. Cantabria. Dato base. Media. ,06,Cantabria,Hombres,Media,2024,30052.78
+EAES486,Hombres. Cantabria. Dato base. Mediana. ,06,Cantabria,Hombres,Mediana,2024,25271.12
+EAES597,Mujeres. Cantabria. Dato base. Media. ,06,Cantabria,Mujeres,Media,2024,23863.21
+EAES594,Mujeres. Cantabria. Dato base. Mediana. ,06,Cantabria,Mujeres,Mediana,2024,20012.64
+EAES699,Ambos géneros. Castilla y León. Dato base. Media. ,07,Castilla y León,Ambos géneros,Media,2024,26177.28
+EAES696,Ambos géneros. Castilla y León. Dato base. Mediana. ,07,Castilla y León,Ambos géneros,Mediana,2024,22566.96
+EAES483,Hombres. Castilla y León. Dato base. Media. ,07,Castilla y León,Hombres,Media,2024,28609.55
+EAES480,Hombres. Castilla y León. Dato base. Mediana. ,07,Castilla y León,Hombres,Mediana,2024,24457.74
+EAES591,Mujeres. Castilla y León. Dato base. Media. ,07,Castilla y León,Mujeres,Media,2024,23646.7
+EAES588,Mujeres. Castilla y León. Dato base. Mediana. ,07,Castilla y León,Mujeres,Mediana,2024,20088.76
+EAES693,Ambos géneros. Castilla - La Mancha. Dato base. Media. ,08,Castilla-La Mancha,Ambos géneros,Media,2024,26062.05
+EAES690,Ambos géneros. Castilla - La Mancha. Dato base. Mediana. ,08,Castilla-La Mancha,Ambos géneros,Mediana,2024,22045.52
+EAES477,Hombres. Castilla - La Mancha. Dato base. Media. ,08,Castilla-La Mancha,Hombres,Media,2024,28023.12
+EAES474,Hombres. Castilla - La Mancha. Dato base. Mediana. ,08,Castilla-La Mancha,Hombres,Mediana,2024,23634.51
+EAES585,Mujeres. Castilla - La Mancha. Dato base. Media. ,08,Castilla-La Mancha,Mujeres,Media,2024,23766.91
+EAES582,Mujeres. Castilla - La Mancha. Dato base. Mediana. ,08,Castilla-La Mancha,Mujeres,Mediana,2024,19345.97
+EAES687,Ambos géneros. Cataluña. Dato base. Media. ,09,Cataluña,Ambos géneros,Media,2024,31730.05
+EAES684,Ambos géneros. Cataluña. Dato base. Mediana. ,09,Cataluña,Ambos géneros,Mediana,2024,27132.93
+EAES471,Hombres. Cataluña. Dato base. Media. ,09,Cataluña,Hombres,Media,2024,34437.73
+EAES468,Hombres. Cataluña. Dato base. Mediana. ,09,Cataluña,Hombres,Mediana,2024,29145.2
+EAES579,Mujeres. Cataluña. Dato base. Media. ,09,Cataluña,Mujeres,Media,2024,29030.09
+EAES576,Mujeres. Cataluña. Dato base. Mediana. ,09,Cataluña,Mujeres,Mediana,2024,24756.03
+EAES681,Ambos géneros. Comunitat Valenciana. Dato base. Media. ,10,Comunitat Valenciana,Ambos géneros,Media,2024,26816.98
+EAES678,Ambos géneros. Comunitat Valenciana. Dato base. Mediana. ,10,Comunitat Valenciana,Ambos géneros,Mediana,2024,22652.43
+EAES465,Hombres. Comunitat Valenciana. Dato base. Media. ,10,Comunitat Valenciana,Hombres,Media,2024,29356.69
+EAES462,Hombres. Comunitat Valenciana. Dato base. Mediana. ,10,Comunitat Valenciana,Hombres,Mediana,2024,24584.07
+EAES573,Mujeres. Comunitat Valenciana. Dato base. Media. ,10,Comunitat Valenciana,Mujeres,Media,2024,24208.4
+EAES570,Mujeres. Comunitat Valenciana. Dato base. Mediana. ,10,Comunitat Valenciana,Mujeres,Mediana,2024,19890.09
+EAES675,Ambos géneros. Extremadura. Dato base. Media. ,11,Extremadura,Ambos géneros,Media,2024,24979.44
+EAES672,Ambos géneros. Extremadura. Dato base. Mediana. ,11,Extremadura,Ambos géneros,Mediana,2024,20904.64
+EAES459,Hombres. Extremadura. Dato base. Media. ,11,Extremadura,Hombres,Media,2024,26660.75
+EAES456,Hombres. Extremadura. Dato base. Mediana. ,11,Extremadura,Hombres,Mediana,2024,22111.89
+EAES567,Mujeres. Extremadura. Dato base. Media. ,11,Extremadura,Mujeres,Media,2024,23296.85
+EAES564,Mujeres. Extremadura. Dato base. Mediana. ,11,Extremadura,Mujeres,Mediana,2024,19007.07
+EAES669,Ambos géneros. Galicia. Dato base. Media. ,12,Galicia,Ambos géneros,Media,2024,26547.27
+EAES666,Ambos géneros. Galicia. Dato base. Mediana. ,12,Galicia,Ambos géneros,Mediana,2024,22603.14
+EAES453,Hombres. Galicia. Dato base. Media. ,12,Galicia,Hombres,Media,2024,28637.65
+EAES450,Hombres. Galicia. Dato base. Mediana. ,12,Galicia,Hombres,Mediana,2024,24105.76
+EAES561,Mujeres. Galicia. Dato base. Media. ,12,Galicia,Mujeres,Media,2024,24551.26
+EAES558,Mujeres. Galicia. Dato base. Mediana. ,12,Galicia,Mujeres,Mediana,2024,20603.4
+EAES663,"Ambos géneros. Madrid, Comunidad de. Dato base. Media. ",13,Comunidad de Madrid,Ambos géneros,Media,2024,34410.01
+EAES660,"Ambos géneros. Madrid, Comunidad de. Dato base. Mediana. ",13,Comunidad de Madrid,Ambos géneros,Mediana,2024,28037.75
+EAES447,"Hombres. Madrid, Comunidad de. Dato base. Media. ",13,Comunidad de Madrid,Hombres,Media,2024,37634.49
+EAES444,"Hombres. Madrid, Comunidad de. Dato base. Mediana. ",13,Comunidad de Madrid,Hombres,Mediana,2024,30680.09
+EAES555,"Mujeres. Madrid, Comunidad de. Dato base. Media. ",13,Comunidad de Madrid,Mujeres,Media,2024,31048.41
+EAES552,"Mujeres. Madrid, Comunidad de. Dato base. Mediana. ",13,Comunidad de Madrid,Mujeres,Mediana,2024,25362.11
+EAES657,"Ambos géneros. Murcia, Región de. Dato base. Media. ",14,Región de Murcia,Ambos géneros,Media,2024,26349.36
+EAES654,"Ambos géneros. Murcia, Región de. Dato base. Mediana. ",14,Región de Murcia,Ambos géneros,Mediana,2024,21672.45
+EAES441,"Hombres. Murcia, Región de. Dato base. Media. ",14,Región de Murcia,Hombres,Media,2024,29006.96
+EAES438,"Hombres. Murcia, Región de. Dato base. Mediana. ",14,Región de Murcia,Hombres,Mediana,2024,23134.72
+EAES549,"Mujeres. Murcia, Región de. Dato base. Media. ",14,Región de Murcia,Mujeres,Media,2024,23395.07
+EAES546,"Mujeres. Murcia, Región de. Dato base. Mediana. ",14,Región de Murcia,Mujeres,Mediana,2024,18528.77
+EAES651,"Ambos géneros. Navarra, Comunidad Foral de. Dato base. Media. ",15,Comunidad Foral de Navarra,Ambos géneros,Media,2024,32605.28
+EAES648,"Ambos géneros. Navarra, Comunidad Foral de. Dato base. Mediana. ",15,Comunidad Foral de Navarra,Ambos géneros,Mediana,2024,29385.02
+EAES435,"Hombres. Navarra, Comunidad Foral de. Dato base. Media. ",15,Comunidad Foral de Navarra,Hombres,Media,2024,36143.04
+EAES432,"Hombres. Navarra, Comunidad Foral de. Dato base. Mediana. ",15,Comunidad Foral de Navarra,Hombres,Mediana,2024,32039.91
+EAES543,"Mujeres. Navarra, Comunidad Foral de. Dato base. Media. ",15,Comunidad Foral de Navarra,Mujeres,Media,2024,28776.99
+EAES540,"Mujeres. Navarra, Comunidad Foral de. Dato base. Mediana. ",15,Comunidad Foral de Navarra,Mujeres,Mediana,2024,25666.12
+EAES645,Ambos géneros. País Vasco. Dato base. Media. ,16,País Vasco,Ambos géneros,Media,2024,35170.28
+EAES642,Ambos géneros. País Vasco. Dato base. Mediana. ,16,País Vasco,Ambos géneros,Mediana,2024,31912.13
+EAES429,Hombres. País Vasco. Dato base. Media. ,16,País Vasco,Hombres,Media,2024,37550.07
+EAES426,Hombres. País Vasco. Dato base. Mediana. ,16,País Vasco,Hombres,Mediana,2024,34333.0
+EAES537,Mujeres. País Vasco. Dato base. Media. ,16,País Vasco,Mujeres,Media,2024,32300.14
+EAES534,Mujeres. País Vasco. Dato base. Mediana. ,16,País Vasco,Mujeres,Mediana,2024,28467.42
+EAES639,"Ambos géneros. Rioja, La. Dato base. Media. ",17,La Rioja,Ambos géneros,Media,2024,27855.4
+EAES636,"Ambos géneros. Rioja, La. Dato base. Mediana. ",17,La Rioja,Ambos géneros,Mediana,2024,24501.28
+EAES423,"Hombres. Rioja, La. Dato base. Media. ",17,La Rioja,Hombres,Media,2024,30027.67
+EAES420,"Hombres. Rioja, La. Dato base. Mediana. ",17,La Rioja,Hombres,Mediana,2024,26417.6
+EAES531,"Mujeres. Rioja, La. Dato base. Media. ",17,La Rioja,Mujeres,Media,2024,25840.18
+EAES528,"Mujeres. Rioja, La. Dato base. Mediana. ",17,La Rioja,Mujeres,Mediana,2024,21896.48
