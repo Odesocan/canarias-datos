@@ -1,8 +1,10 @@
-# Esfuerzo salarial para pagar el alquiler: Canarias frente al resto de comunidades autónomas, 2008-2024
+# Esfuerzo salarial para pagar el alquiler: Canarias frente al resto de comunidades autónomas, 2008-2026
 
 **ODESOCAN · Observatorio de Derechos Sociales de Canarias** · Análisis temático de vivienda · Presupuestos 2027 · Diciembre de 2026
 
 > **Resumen.** En 2024, alquilar una vivienda de 80 m² en Canarias costaba de media **1.101 € al mes** a precio de oferta. Esa cantidad equivale al **64,0 %** del salario bruto mensual mediano en las islas (1.719 €). Canarias es la **segunda comunidad con mayor esfuerzo**, solo por detrás de Illes Balears (68,7 %), y está **27,0 puntos por encima** de la mediana de las 17 CCAA (37,0 %). Entre 2015 y 2024 es la comunidad donde **más ha subido el esfuerzo (+26,3 pp)**: el precio del alquiler se ha duplicado (+105,9 %) y el salario mediano ha subido un 21,2 %.
+>
+> **Estimación 2025-2026.** Con el salario proyectado, el esfuerzo en Canarias sería de **~65,9 % en 2025** y **~66,0 % en 2026** (margen orientativo de 63,1 % a 68,9 %). Es decir, se mantendría en máximos, unos 27-28 puntos por encima de la mediana de las CCAA. Canarias aparece 3.ª, tras Illes Balears y Madrid, pero con Madrid está dentro del margen de error. **Son estimaciones, no datos observados**: el salario real de 2025 y 2026 aún no se ha publicado (ver apartado 2.7).
 
 Todas las cifras proceden de `salidas/` y las genera `esfuerzo_alquiler_ccaa.R`.
 
@@ -89,14 +91,43 @@ Con el salario mediano de cada sexo, en 2024 el esfuerzo en Canarias es del **65
 
 Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo en Canarias en 2024 es del **52,6 %** y la comunidad sigue en **2.ª posición**. El nivel cambia porque la media salarial es mayor que la mediana, pero la conclusión comparativa no. La mediana describe mejor a la persona asalariada típica, porque la media se ve arrastrada por los salarios altos.
 
-### 2.7. Después de 2024
+### 2.7. Estimación 2025-2026 (`09_ranking_estimado_2025_2026.csv`, gráficos `g1`, `g3` y `g5`)
 
-La EAES más reciente disponible en el repositorio es la de 2024, así que **no se calcula el esfuerzo de 2025 ni de 2026**: hacerlo exigiría suponer un salario. Para esos años solo hay dato de alquiler (`07_...csv`):
+**Qué es real y qué es estimado.** El alquiler de 2025 es real: media de los 12 meses. El de 2026 también es real, pero solo de enero a marzo. El salario de 2025 y 2026 **no se ha publicado todavía**, así que se usa una **proyección**.
 
-- 2025 (12 meses): 14,82 €/m² → 1.186 €/mes por 80 m², un **+7,8 %** sobre 2024.
-- 2026 (enero-marzo, año incompleto): 15,43 €/m², 1.234,67 €/mes por 80 m². Es la media de tres meses y no es comparable con una media anual.
+**De dónde sale el salario proyectado.** Del modelo que usa Canarias en Datos (`3_modelado/modelado.R`, función `project_series`): Random Forest con semilla fija, elegido por el pipeline frente a ARIMA, ETS, Prophet y XGBoost. Este análisis no publica la proyección que muestra hoy la web, sino que **reentrena el mismo modelo con la EAES real de 2024**. El motivo:
 
-Para que el esfuerzo de 2025 no subiera, el salario mediano canario de 2025 tendría que crecer al menos un 7,8 %, lo mismo que el alquiler. Esto es una identidad aritmética, no una previsión.
+- El pipeline proyectó 2024-2026 desde 2023, porque su extracción no incluye 2024.
+- Si su 2025 se combina con el 2024 real, el salario **baja** en varias comunidades: Madrid −2,0 %, Navarra −2,4 %, País Vasco −4,4 %, Aragón −0,8 % y Cataluña −0,2 %. En 2024 esas mismas comunidades subieron entre un 4,4 % y un 7,4 %.
+- Esa bajada no observada inflaría su esfuerzo y alteraría el ranking. Con la proyección de la web, Canarias saldría 4.ª en 2025, por detrás de Cataluña (`10_contraste_proyeccion_web_vs_reentrenada.csv`).
+
+**Controles del modelo.**
+
+1. El salario que usa la web se recupera exactamente invirtiendo su fórmula. En los 795 valores reales, la diferencia máxima con la EAES es de 7·10⁻¹² €.
+2. Con los mismos datos que el pipeline (hasta 2023), el modelo ejecutado aquí reproduce las proyecciones guardadas con una diferencia media del 0,17 % y máxima del 0,98 %. La diferencia probablemente se debe a la versión de `ranger`.
+3. En la validación del pipeline (últimos 3 años reservados, 17 CCAA × 3 sexos), el error absoluto medio de RF en el salario fue de **952 €, un 4,3 %**. Este dato se usa como **margen orientativo** (±4,3 % del salario). No es un intervalo de confianza.
+
+**Resultados para Canarias.**
+
+| Año | Alquiler 80 m² | Salario mensual mediano | Esfuerzo | Margen orientativo | Posición | Mediana CCAA |
+|---|---|---|---|---|---|---|
+| 2024 (real) | 1.100,67 € | 1.719,32 € | 64,0 % | — | 2.ª | 37,0 % |
+| 2025 (estimado) | 1.186,00 € | 1.800,90 € (proyectado, +4,7 %) | **~65,9 %** | 63,1-68,8 % | 3.ª | 38,0 % |
+| 2026 (estimado; alquiler ene-mar) | 1.234,67 € | 1.871,59 € (proyectado, +3,9 %) | **~66,0 %** | 63,2-68,9 % | 3.ª | 38,5 % |
+
+**Lectura.**
+
+- **El esfuerzo seguiría en máximos.** El alquiler crece un 7,8 % en 2025, por encima del 4,7 % proyectado para el salario.
+- **El cambio de posición se debe a Madrid y viene del alquiler, que es dato real.** En 2025 el precio de oferta sube un 12,6 % en Madrid, frente al 7,8 % de Canarias y el 6,9 % de Illes Balears.
+- **No se puede afirmar que Canarias esté por detrás de Madrid.** Su diferencia en 2025 es de 1,8 pp (~67,6 % frente a ~65,9 %), menor que el margen de error, así que no es concluyente. Lo robusto es que Canarias sigue en el grupo de cabeza con Illes Balears, Madrid y Cataluña, en torno al 60-70 %, muy por encima del resto.
+
+**Por sexo (estimado).** Con el salario mediano proyectado de cada sexo, el esfuerzo de las mujeres en Canarias sería de ~69,7 % en 2025 y ~71,2 % en 2026; el de los hombres, de ~65,4 % y ~65,2 %. **Es el resultado más frágil**: combina dos proyecciones independientes, y la brecha estimada (4,2 pp en 2025 y 6,0 pp en 2026) invierte la tendencia observada: la brecha real bajó de 6,6 pp en 2018 a 2,9 pp en 2024. No conviene publicarlo hasta tener el dato real.
+
+**Cautelas específicas.**
+
+- **Precio de 2026 parcial.** Es la media de enero a marzo y puede tener estacionalidad respecto a la media anual.
+- **Límite de Random Forest.** No proyecta valores por encima del máximo que ha visto al entrenar. Por eso País Vasco, con el salario más alto, sale con −0,4 % en 2025, y su esfuerzo estimado puede estar algo sobrevalorado. En Canarias, con el salario más bajo, no hay ese límite.
+- **Hay que sustituir la estimación por el dato real** cuando el INE publique la EAES 2025.
 
 ## 3. Comprobaciones realizadas
 
@@ -115,7 +146,8 @@ Para que el esfuerzo de 2025 no subiera, el salario mediano canario de 2025 tend
 **b) Diferencias con lo que publica hoy el pipeline de Vivienda (`08_contraste_pipeline_vivienda.csv`).**
 - 2008-2023: el pipeline da valores unos 0,1 pp más altos, por el error a).
 - 2024: el pipeline lo marca como **proyección** (63,9 %) porque su extracción de la EAES llega a 2023. La EAES 2024 ya es real (Empleo la tiene): **64,0 %**.
-- 2025-2026: el pipeline publica 66,1 % y 67,6 % con salarios proyectados. Para 2026 usa además el precio de un solo mes (marzo), no una media anual.
+- 2025-2026: el pipeline publica 66,1 % y 67,6 %, con salarios proyectados desde 2023. En 2026 usa además el precio de un solo mes (marzo, 15,62 €/m²) en vez de la media de los meses disponibles (15,43 €/m²). Este análisis estima ~65,9 % y ~66,0 % (apartado 2.7).
+- Al proyectar desde 2023 sin la EAES 2024, el pipeline genera **caídas salariales en 2025** en Madrid, Navarra, País Vasco, Aragón y Cataluña respecto al 2024 real. Esto **cambia el ranking que publica la web**. Para corregirlo hay que actualizar la extracción de la EAES de Vivienda (tabla 28191) para que incluya 2024 y volver a ejecutar el modelado.
 
 **c) Criterios distintos entre secciones.** Vivienda usa la mediana salarial y Empleo la media. Para Canarias en 2024 eso da 64,0 % frente a 52,6 % para el «mismo» indicador. Conviene unificar o etiquetar cada cifra.
 
@@ -127,21 +159,24 @@ Para que el esfuerzo de 2025 no subiera, el salario mediano canario de 2025 tend
 - **Media regional.** El precio es el promedio de Canarias; no recoge diferencias entre islas ni municipios.
 - **Mediana de las 17 CCAA** es una mediana simple de comunidades, no un dato de España.
 - Euros corrientes: el cociente no depende de la inflación, pero los índices del gráfico `g3` son nominales.
+- **2025-2026 son estimaciones**: el salario proyectado lleva un error medio del 4,3 % y el alquiler de 2026 es de solo 3 meses. En los gráficos y tablas aparecen con «~», línea discontinua, fondo gris y la columna `origen`.
 
 ## 6. Ficheros
 
 | Fichero | Contenido |
 |---|---|
-| `esfuerzo_alquiler_ccaa.R` | Script reproducible (`Rscript esfuerzo_alquiler_ccaa.R [ruta_canarias-datos]`) |
+| `esfuerzo_alquiler_ccaa.R` | Script reproducible (`Rscript esfuerzo_alquiler_ccaa.R [ruta_canarias-datos]`). Usa las funciones del pipeline (`Vivienda/R/*.R`, `3_modelado/modelado.R`) y el paquete `ranger` |
 | `datos/eaes_2024_extracto_empleo.csv` | Respaldo de la EAES 2024 (mediana y media) del parquet de Empleo; solo se usa si no hay `arrow` ni `nanoparquet` |
-| `salidas/01_esfuerzo_ccaa_anual_completo.csv` | Todas las CCAA, años, sexos y estadísticos |
-| `salidas/02_serie_canarias_vs_ccaa.csv` | Serie de Canarias con mediana, mínimo, máximo y posición |
+| `salidas/01_esfuerzo_ccaa_anual_completo.csv` | Todas las CCAA, años, sexos y estadísticos; la columna `origen` distingue lo real de lo estimado |
+| `salidas/02_serie_canarias_vs_ccaa.csv` | Serie de Canarias 2008-2026 con mediana, mínimo, máximo, posición y margen de la estimación |
 | `salidas/03_ranking_ccaa_2024.csv` | Ranking de 2024 |
 | `salidas/04_descomposicion_alquiler_salario.csv` | Cambio del esfuerzo, del alquiler y del salario por periodo |
 | `salidas/05_sensibilidad_media_vs_mediana_canarias.csv` | Mediana frente a media |
-| `salidas/06_canarias_por_sexo.csv` | Canarias por sexo |
-| `salidas/07_alquiler_canarias_posterior_eaes.csv` | Alquiler de 2025-2026 (sin esfuerzo) |
+| `salidas/06_canarias_por_sexo.csv` | Canarias por sexo (2025-2026 estimado) |
+| `salidas/07_alquiler_canarias_posterior_eaes.csv` | Alquiler de Canarias 2024-2026 y variación anual |
 | `salidas/08_contraste_pipeline_vivienda.csv` | Comparación con `3_modelado/salario_destinado.rds` |
-| `salidas/g1…g4*.png` | Gráficos con la paleta de ODESOCAN |
+| `salidas/09_ranking_estimado_2025_2026.csv` | Ranking estimado de 2025 y 2026 con margen orientativo |
+| `salidas/10_contraste_proyeccion_web_vs_reentrenada.csv` | Salario y esfuerzo con la proyección de la web frente a la reentrenada |
+| `salidas/g1…g5*.png` | Gráficos con la paleta de ODESOCAN (g5: ranking estimado de 2026) |
 
 CSV con separador `;` y coma decimal (formato Excel en español).

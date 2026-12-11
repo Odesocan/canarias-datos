@@ -316,6 +316,179 @@ pipeline <- readRDS(ruta("Vivienda", "3_modelado", "salario_destinado.rds")) |>
   mutate(diferencia_pp = esfuerzo_pipeline - esfuerzo_este_analisis) |>
   arrange(anio)
 
+# 3h. Estimación 2025-2026 con el salario PROYECTADO por el modelo del pipeline.
+#     La EAES real llega a ANIO_FIN (2024). El pipeline de Vivienda proyectó
+#     2024-2026 desde 2023 porque su extracción no incluye 2024; al combinar su
+#     2025 con el 2024 real, el salario de varias CCAA BAJA (Madrid, País Vasco,
+#     Navarra...) y su esfuerzo se infla. Por eso se reentrena el MISMO modelo
+#     (project_series() de 3_modelado/modelado.R, algoritmo elegido por el
+#     pipeline, misma semilla) con la EAES real hasta ANIO_FIN. Las proyecciones
+#     que publica hoy la web se conservan en la salida 10 para comparar.
+ANIOS_EST <- c(2025L, 2026L)
+
+ccaa_pipeline <- c(
+  "Andalucía" = "01", "Aragón" = "02", "Principado de Asturias" = "03", "Islas Baleares" = "04",
+  "Canarias" = "05", "Cantabria" = "06", "Castilla y León" = "07", "Castilla-La Mancha" = "08",
+  "Cataluña" = "09", "Comunidad Valenciana" = "10", "Extremadura" = "11", "Galicia" = "12",
+  "Comunidad de Madrid" = "13", "Región de Murcia" = "14", "Comunidad Foral de Navarra" = "15",
+  "País Vasco" = "16", "La Rioja" = "17"
+)
+PIPE_SUPERFICIE <- 80  # constantes del pipeline (R/pipeline_utils.R: superficie_ref_m2, pagas_anio)
+PIPE_PAGAS      <- 12
+
+# Funciones del pipeline. modelado.R carga prophet al inicio aunque RF no lo usa:
+# se evalúa sin esa línea para no exigir el paquete.
+suppressPackageStartupMessages(library(glue))
+source(ruta("Vivienda", "R", "ccaa_dictionary.R"), encoding = "UTF-8")
+source(ruta("Vivienda", "R", "pipeline_utils.R"), encoding = "UTF-8")
+src_modelado <- readLines(ruta("Vivienda", "3_modelado", "modelado.R"), encoding = "UTF-8")
+eval(parse(text = src_modelado[!grepl("library\\(prophet\\)", src_modelado)], encoding = "UTF-8"))
+
+sel <- readRDS(ruta("Vivienda", "3_modelado", "seleccion_algoritmo_proyeccion.rds"))
+ALGORITMO <- sel$selected_algorithm
+if (ALGORITMO %in% c("XGBoost", "Prophet") && !requireNamespace(tolower(ALGORITMO), quietly = TRUE)) {
+  stop("El pipeline eligió ", ALGORITMO, " y el paquete no está instalado.")
+}
+
+# (a) Proyección guardada por el pipeline (la que publica la web). El salario no
+#     se guarda aparte, pero se recupera exactamente invirtiendo su fórmula.
+pip_guardado <- readRDS(ruta("Vivienda", "3_modelado", "salario_destinado.rds")) |>
+  left_join(select(readRDS(ruta("Vivienda", "3_modelado", "precio_alquiler.rds")),
+                   ccaa, periodo, precio_pipeline = precio_alquiler),
+            by = c("ccaa", "periodo")) |>
+  transmute(
+    nombre_pipeline = ccaa, cod = unname(ccaa_pipeline[ccaa]), anio = as.integer(periodo), sexo = genero, origen,
+    salario_anual = precio_pipeline * PIPE_SUPERFICIE / (salario_destinado / 100) * PIPE_PAGAS
+  )
+if (anyNA(pip_guardado$cod)) stop("CCAA del pipeline sin mapear.")
+
+ctrl_pip <- inner_join(filter(pip_guardado, origen == "real"),
+                       filter(salarios, estadistico == "mediana"), by = c("cod", "anio", "sexo"))
+dif_pip <- max(abs(ctrl_pip$salario_anual - ctrl_pip$salario))
+message(sprintf("Control salario recuperado del pipeline vs EAES: %d valores, diferencia máxima %.2g €",
+                nrow(ctrl_pip), dif_pip))
+if (dif_pip > 0.01) stop("No se recupera la EAES a partir del pipeline.")
+
+# (b) Reproducción: el modelo con los mismos datos (hasta 2023) debe dar lo guardado
+sal_pipeline_in <- readRDS(ruta("Vivienda", "2_transformacion", "salario_mediano.rds"))
+repro <- project_series(sal_pipeline_in, "salario_mediano", max(ANIOS_EST), ALGORITMO) |>
+  filter(origen == "proyeccion") |>
+  inner_join(filter(pip_guardado, origen == "proyeccion"),
+             by = c("ccaa" = "nombre_pipeline", "periodo" = "anio", "genero" = "sexo"))
+dif_repro <- abs(repro$salario_mediano / repro$salario_anual - 1)
+message(sprintf("Reproducción de la proyección guardada (%s): %d valores, diferencia media %.2f %%, máxima %.2f %%",
+                ALGORITMO, nrow(repro), mean(dif_repro) * 100, max(dif_repro) * 100))
+if (max(dif_repro) > 0.02) warning("La reproducción del modelo difiere más de un 2 %: revisar versiones de paquetes.")
+
+# (c) Reentrenado con la EAES real hasta ANIO_FIN
+sal_pipeline_act <- salarios |>
+  filter(estadistico == "mediana", cod != "00") |>
+  transmute(ccaa = names(ccaa_pipeline)[match(cod, ccaa_pipeline)], periodo = anio,
+            genero = sexo, salario_mediano = salario)
+stopifnot(!anyNA(sal_pipeline_act$ccaa))
+proy <- project_series(sal_pipeline_act, "salario_mediano", max(ANIOS_EST), ALGORITMO) |>
+  filter(origen == "proyeccion", periodo %in% ANIOS_EST) |>
+  transmute(cod = unname(ccaa_pipeline[ccaa]), anio = as.integer(periodo), sexo = genero,
+            salario_anual = salario_mediano)
+stopifnot(nrow(proy) == 17 * 3 * length(ANIOS_EST))
+
+# Error de validación del algoritmo para el salario (margen orientativo)
+metricas <- read_csv2(ruta("Vivienda", "3_modelado", "seleccion_algoritmo_proyeccion_variables.csv"),
+                      show_col_types = FALSE, locale = locale(decimal_mark = ",", grouping_mark = "."))
+err <- metricas |> filter(variable == "salario_mediano", algoritmo == ALGORITMO)
+stopifnot(nrow(err) == 1)
+ERR_SAL <- err$nmae
+message(sprintf("Proyección salarial: %s reentrenado hasta %d | error medio de validación %.0f € (%.1f %%)",
+                ALGORITMO, ANIO_FIN, err$mae, ERR_SAL * 100))
+
+alq_est <- alq_anual |> filter(anio %in% ANIOS_EST)
+# El primer año estimado debe tener los 12 meses; el último puede estar incompleto
+if (any(alq_est$n_meses[alq_est$anio == min(ANIOS_EST)] != 12)) stop("Alquiler de ", min(ANIOS_EST), " incompleto.")
+meses_ultimo <- unique(alq_est$n_meses[alq_est$anio == max(ANIOS_EST)])
+if (length(meses_ultimo) != 1) stop("Las CCAA tienen distinto número de meses en ", max(ANIOS_EST), ".")
+
+estimacion <- proy |>
+  inner_join(select(alq_est, cod, anio, n_meses_alquiler = n_meses, precio_m2), by = c("cod", "anio")) |>
+  left_join(select(ccaa_ref, cod, ccaa), by = "cod") |>
+  mutate(
+    estadistico      = "mediana",
+    alquiler_mensual = precio_m2 * SUPERFICIE_M2,
+    salario_mensual  = salario_anual / PAGAS,
+    esfuerzo_pct     = alquiler_mensual / salario_mensual * 100,
+    # Si el salario real se desvía ±ERR_SAL de la proyección:
+    esfuerzo_min     = esfuerzo_pct / (1 + ERR_SAL),
+    esfuerzo_max     = esfuerzo_pct / (1 - ERR_SAL),
+    origen = if_else(n_meses_alquiler == 12,
+                     "estimación: salario proyectado",
+                     sprintf("estimación: salario proyectado, alquiler de %d meses", n_meses_alquiler))
+  )
+stopifnot(nrow(filter(estimacion, sexo == "total")) == 17 * length(ANIOS_EST))
+
+esfuerzo_ext <- bind_rows(mutate(esfuerzo, origen = "real"), estimacion) |>
+  arrange(cod, sexo, estadistico, anio)
+principal_ext <- esfuerzo_ext |> filter(sexo == "total", estadistico == "mediana")
+
+contexto_est <- principal_ext |>
+  filter(anio %in% ANIOS_EST) |>
+  group_by(anio) |>
+  mutate(posicion = min_rank(desc(esfuerzo_pct))) |>
+  summarise(
+    mediana_ccaa = median(esfuerzo_pct), minimo_ccaa = min(esfuerzo_pct), maximo_ccaa = max(esfuerzo_pct),
+    ccaa_maximo = ccaa[which.max(esfuerzo_pct)], posicion_canarias = posicion[cod == "05"],
+    .groups = "drop"
+  )
+
+serie_canarias_ext <- bind_rows(
+  mutate(serie_canarias, origen = "real"),
+  principal_ext |>
+    filter(cod == "05", anio %in% ANIOS_EST) |>
+    left_join(contexto_est, by = "anio") |>
+    mutate(dif_pp_vs_mediana_ccaa = esfuerzo_pct - mediana_ccaa)
+) |>
+  arrange(anio)
+
+ranking_est <- principal_ext |>
+  filter(anio %in% ANIOS_EST) |>
+  group_by(anio) |>
+  mutate(posicion = min_rank(desc(esfuerzo_pct))) |>
+  ungroup() |>
+  arrange(anio, posicion) |>
+  select(anio, posicion, cod, ccaa, origen, precio_m2, n_meses_alquiler, alquiler_mensual,
+         salario_anual, salario_mensual, esfuerzo_pct, esfuerzo_min, esfuerzo_max)
+
+canarias_sexo <- esfuerzo_ext |>
+  filter(cod == "05", estadistico == "mediana") |>
+  mutate(origen = if_else(origen == "real", "real", "estimación")) |>
+  select(anio, origen, sexo, esfuerzo_pct) |>
+  pivot_wider(names_from = sexo, values_from = esfuerzo_pct) |>
+  mutate(brecha_pp = mujeres - hombres)
+
+# Contraste: esfuerzo con la proyección que publica hoy la web (desde 2023)
+contraste_proyecciones <- pip_guardado |>
+  filter(origen == "proyeccion", anio %in% ANIOS_EST, sexo == "total") |>
+  select(cod, anio, salario_web = salario_anual) |>
+  left_join(filter(estimacion, sexo == "total") |>
+              select(cod, ccaa, anio, precio_m2, salario_reentrenado = salario_anual, esfuerzo_reentrenado = esfuerzo_pct),
+            by = c("cod", "anio")) |>
+  left_join(filter(salarios, estadistico == "mediana", sexo == "total", anio == ANIO_FIN) |>
+              select(cod, salario_real_ultimo = salario), by = "cod") |>
+  mutate(
+    esfuerzo_salario_web = precio_m2 * SUPERFICIE_M2 / (salario_web / PAGAS) * 100,
+    var_salario_web_vs_real_ultimo_pct = (salario_web / salario_real_ultimo - 1) * 100,
+    var_salario_reentrenado_vs_real_ultimo_pct = (salario_reentrenado / salario_real_ultimo - 1) * 100
+  ) |>
+  group_by(anio) |>
+  mutate(posicion_reentrenado = min_rank(desc(esfuerzo_reentrenado)),
+         posicion_salario_web = min_rank(desc(esfuerzo_salario_web))) |>
+  ungroup() |>
+  arrange(anio, posicion_reentrenado)
+
+pipeline <- pipeline |>
+  select(-esfuerzo_este_analisis, -diferencia_pp) |>
+  left_join(select(serie_canarias_ext, anio, origen_este_analisis = origen,
+                   esfuerzo_este_analisis = esfuerzo_pct), by = "anio") |>
+  mutate(diferencia_pp = esfuerzo_pipeline - esfuerzo_este_analisis)
+
 # --- 4. Exportación -----------------------------------------------------------
 
 exportar <- function(df, nombre) {
@@ -323,14 +496,16 @@ exportar <- function(df, nombre) {
                    file.path(dir_salida, nombre), na = "")
 }
 
-exportar(esfuerzo,                   "01_esfuerzo_ccaa_anual_completo.csv")
-exportar(serie_canarias,             "02_serie_canarias_vs_ccaa.csv")
+exportar(esfuerzo_ext,               "01_esfuerzo_ccaa_anual_completo.csv")
+exportar(serie_canarias_ext,         "02_serie_canarias_vs_ccaa.csv")
 exportar(ranking_fin,                sprintf("03_ranking_ccaa_%d.csv", ANIO_FIN))
 exportar(descomp,                    "04_descomposicion_alquiler_salario.csv")
 exportar(sensibilidad,               "05_sensibilidad_media_vs_mediana_canarias.csv")
 exportar(canarias_sexo,              "06_canarias_por_sexo.csv")
 exportar(alquiler_reciente_canarias, "07_alquiler_canarias_posterior_eaes.csv")
 exportar(pipeline,                   "08_contraste_pipeline_vivienda.csv")
+exportar(contraste_proyecciones,     "10_contraste_proyeccion_web_vs_reentrenada.csv")
+exportar(ranking_est,                sprintf("09_ranking_estimado_%d_%d.csv", min(ANIOS_EST), max(ANIOS_EST)))
 
 # --- 5. Gráficos (paleta ODESOCAN) --------------------------------------------
 
@@ -343,6 +518,14 @@ nota_fuente <- paste0(
   "Esfuerzo = alquiler mensual de una vivienda de ", SUPERFICIE_M2,
   " m² / salario bruto anual mediano entre 12 × 100."
 )
+
+pct <- function(x, acc = 1) paste0(format(round(x, acc), decimal.mark = ",", nsmall = acc), " %")
+
+nota_estimacion <- sprintf(paste0(
+  "%d-%d: estimación con el salario mediano proyectado por el modelo del pipeline de Vivienda (%s, reentrenado con la EAES %d);\n",
+  "barras = ±%s, error medio de ese modelo en validación.%s"),
+  min(ANIOS_EST), max(ANIOS_EST), ALGORITMO, ANIO_FIN, pct(ERR_SAL * 100),
+  if (meses_ultimo == 12) "" else sprintf(" Alquiler de %d: media de %d meses.", max(ANIOS_EST), meses_ultimo))
 
 tema <- theme_minimal(base_family = FUENTE_GRAF, base_size = 11) +
   theme(
@@ -360,40 +543,57 @@ tema <- theme_minimal(base_family = FUENTE_GRAF, base_size = 11) +
     plot.margin        = margin(16, 20, 12, 16)
   )
 
-pct <- function(x, acc = 1) paste0(format(round(x, acc), decimal.mark = ",", nsmall = acc), " %")
 
 guardar <- function(p, nombre, w = 9, h = 5.6) {
   ggsave(file.path(dir_salida, nombre), p, width = w, height = h, dpi = 200, bg = "white")
 }
 
-# G1. Evolución: Canarias frente al rango y la mediana de las CCAA
-g1_datos <- serie_canarias
+# G1. Evolución: Canarias frente al rango y la mediana de las CCAA (real + estimación)
+ANIO_ULT  <- max(ANIOS_EST)
+meses_txt <- if (meses_ultimo == 12) "" else sprintf(" (%d: alquiler de %d meses)", ANIO_ULT, meses_ultimo)
+g1_datos  <- serie_canarias_ext |> mutate(est = origen != "real")
+g1_real   <- filter(g1_datos, !est)
+g1_est    <- filter(g1_datos, est | anio == ANIO_FIN)          # enlaza con el último año real
+g1_lab    <- filter(g1_datos, anio %in% c(min(anio), ANIO_BASE, ANIO_FIN, ANIO_ULT))
 g1 <- ggplot(g1_datos, aes(anio)) +
-  geom_ribbon(data = filter(g1_datos, !is.na(minimo_ccaa)),
-              aes(ymin = minimo_ccaa, ymax = maximo_ccaa, fill = "Rango entre CCAA (mín.–máx.)"),
-              alpha = 1) +
-  geom_line(data = filter(g1_datos, !is.na(mediana_ccaa)),
+  annotate("rect", xmin = ANIO_FIN + 0.5, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "#F5F8FA") +
+  geom_ribbon(data = filter(g1_real, !is.na(minimo_ccaa)),
+              aes(ymin = minimo_ccaa, ymax = maximo_ccaa, fill = "Rango entre CCAA (mín.–máx.)")) +
+  geom_ribbon(data = filter(g1_est, !is.na(minimo_ccaa)),
+              aes(ymin = minimo_ccaa, ymax = maximo_ccaa, fill = "Rango entre CCAA (mín.–máx.)"), alpha = .55) +
+  geom_line(data = filter(g1_real, !is.na(mediana_ccaa)),
             aes(y = mediana_ccaa, colour = "Mediana de las 17 CCAA"), linewidth = 0.9, linetype = "22") +
-  geom_line(aes(y = esfuerzo_pct, colour = "Canarias"), linewidth = 1.4) +
-  geom_point(aes(y = esfuerzo_pct, colour = "Canarias"), size = 1.8) +
-  geom_text(data = filter(g1_datos, anio %in% c(min(anio), ANIO_BASE, ANIO_FIN)),
-            aes(y = esfuerzo_pct, label = pct(esfuerzo_pct)), vjust = -1, size = 3.3,
-            colour = col$teal_dark, fontface = "bold", family = FUENTE_GRAF) +
+  geom_line(data = g1_est, aes(y = mediana_ccaa, colour = "Mediana de las 17 CCAA"),
+            linewidth = 0.9, linetype = "22", alpha = .5) +
+  geom_line(data = g1_real, aes(y = esfuerzo_pct, colour = "Canarias"), linewidth = 1.4) +
+  geom_line(data = g1_est, aes(y = esfuerzo_pct, colour = "Canarias"), linewidth = 1.2, linetype = "42") +
+  geom_errorbar(data = filter(g1_datos, est), aes(ymin = esfuerzo_min, ymax = esfuerzo_max),
+                width = 0.18, colour = col$teal_dark, linewidth = 0.5) +
+  geom_point(data = g1_real, aes(y = esfuerzo_pct, colour = "Canarias"), size = 1.8) +
+  geom_point(data = filter(g1_datos, est), aes(y = esfuerzo_pct), shape = 21, size = 2.3,
+             stroke = 1.1, colour = col$teal, fill = "white") +
+  geom_text(data = g1_lab, aes(y = if_else(est, esfuerzo_max, esfuerzo_pct),
+                               label = paste0(if_else(est, "~", ""), pct(esfuerzo_pct))),
+            vjust = -0.9, size = 3.3, colour = col$teal_dark, fontface = "bold", family = FUENTE_GRAF) +
+  annotate("text", x = ANIO_FIN + 0.6, y = 3, label = "Estimación", hjust = 0, size = 3.1,
+           colour = col$muted, family = FUENTE_GRAF, fontface = "italic") +
   scale_colour_manual(NULL, values = c("Canarias" = col$teal, "Mediana de las 17 CCAA" = col$navy)) +
   scale_fill_manual(NULL, values = c("Rango entre CCAA (mín.–máx.)" = "#E4EDF5")) +
-  scale_x_continuous(breaks = seq(2008, ANIO_FIN, 2)) +
+  scale_x_continuous(breaks = seq(2008, ANIO_ULT, 2)) +
   scale_y_continuous(labels = function(x) paste0(x, " %"), limits = c(0, NA),
                      expand = expansion(mult = c(0, .08))) +
   labs(
-    title = sprintf("En %d, alquilar 80 m² en Canarias costaba el %s del salario mediano", ANIO_FIN,
-                    pct(g1_datos$esfuerzo_pct[g1_datos$anio == ANIO_FIN])),
-    subtitle = sprintf("Porcentaje del salario bruto mensual mediano necesario para alquilar 80 m². Canarias, %d-%d; resto de CCAA, %d-%d",
-                       min(g1_datos$anio), ANIO_FIN, anios_panel[1], ANIO_FIN),
-    x = NULL, y = "% del salario bruto mensual", caption = nota_fuente
+    title = sprintf("Alquilar 80 m² en Canarias: %s del salario mediano en %d (real)\ny ~%s en %d (estimado)",
+                    pct(g1_datos$esfuerzo_pct[g1_datos$anio == ANIO_FIN]), ANIO_FIN,
+                    pct(g1_datos$esfuerzo_pct[g1_datos$anio == ANIO_ULT]), ANIO_ULT),
+    subtitle = sprintf("Porcentaje del salario bruto mensual mediano.\nReal: Canarias %d-%d, resto de CCAA %d-%d. Estimado: %d-%d%s",
+                       min(g1_datos$anio), ANIO_FIN, anios_panel[1], ANIO_FIN, min(ANIOS_EST), ANIO_ULT, meses_txt),
+    x = NULL, y = "% del salario bruto mensual",
+    caption = paste0(nota_fuente, "\n", nota_estimacion)
   ) +
   guides(colour = guide_legend(order = 1), fill = guide_legend(order = 2)) +
-  tema
-guardar(g1, "g1_evolucion_canarias_vs_ccaa.png")
+  tema + theme(plot.title = element_text(size = 13.5))
+guardar(g1, "g1_evolucion_canarias_vs_ccaa.png", h = 6)
 
 # G2. Ranking del último año
 mediana_fin <- median(ranking_fin$esfuerzo_pct)
@@ -412,31 +612,44 @@ g2 <- ggplot(ranking_fin, aes(esfuerzo_pct, reorder(ccaa, esfuerzo_pct), fill = 
   tema + theme(panel.grid.major.y = element_blank())
 guardar(g2, sprintf("g2_ranking_ccaa_%d.png", ANIO_FIN), h = 6.4)
 
-# G3. Canarias: índice del alquiler y del salario (base 2015 = 100)
-g3_datos <- principal |>
+# G3. Canarias: índice del alquiler y del salario (base 2015 = 100), real + estimación
+g3_datos <- principal_ext |>
   filter(cod == "05") |>
   mutate(Alquiler = precio_m2 / precio_m2[anio == ANIO_BASE] * 100,
-         `Salario mediano` = salario_anual / salario_anual[anio == ANIO_BASE] * 100) |>
-  select(anio, Alquiler, `Salario mediano`) |>
-  pivot_longer(-anio, names_to = "serie", values_to = "indice")
+         `Salario mediano` = salario_anual / salario_anual[anio == ANIO_BASE] * 100,
+         est = origen != "real") |>
+  select(anio, est, Alquiler, `Salario mediano`) |>
+  pivot_longer(c(Alquiler, `Salario mediano`), names_to = "serie", values_to = "indice")
+g3_real <- filter(g3_datos, !est)
+g3_est  <- filter(g3_datos, est | anio == ANIO_FIN)
+g3_fin  <- function(a) g3_datos$indice[g3_datos$anio == ANIO_FIN & g3_datos$serie == a]
 g3 <- ggplot(g3_datos, aes(anio, indice, colour = serie)) +
+  annotate("rect", xmin = ANIO_FIN + 0.5, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "#F5F8FA") +
   geom_hline(yintercept = 100, colour = col$muted, linewidth = 0.4) +
-  geom_line(linewidth = 1.3) +
-  geom_point(size = 1.7) +
-  geom_text(data = filter(g3_datos, anio == ANIO_FIN),
-            aes(label = format(round(indice), decimal.mark = ",")), hjust = -0.4, size = 3.4,
-            fontface = "bold", family = FUENTE_GRAF, show.legend = FALSE) +
+  geom_line(data = g3_real, linewidth = 1.3) +
+  geom_line(data = g3_est, linewidth = 1.1, linetype = "42") +
+  geom_point(data = g3_real, size = 1.7) +
+  geom_point(data = filter(g3_datos, est), shape = 21, fill = "white", size = 2.2, stroke = 1) +
+  geom_text(data = filter(g3_datos, anio %in% c(ANIO_FIN, ANIO_ULT)),
+            aes(label = paste0(if_else(est, "~", ""), format(round(indice), decimal.mark = ","))),
+            vjust = -1, size = 3.3, fontface = "bold", family = FUENTE_GRAF, show.legend = FALSE) +
+  annotate("text", x = ANIO_FIN + 0.6, y = 92, label = "Estimación", hjust = 0, size = 3.1,
+           colour = col$muted, family = FUENTE_GRAF, fontface = "italic") +
   scale_colour_manual(NULL, values = c("Alquiler" = col$red, "Salario mediano" = col$navy)) +
-  scale_x_continuous(breaks = seq(2008, ANIO_FIN, 2), expand = expansion(mult = c(.02, .06))) +
+  scale_x_continuous(breaks = seq(2008, ANIO_ULT, 2), expand = expansion(mult = c(.02, .04))) +
+  scale_y_continuous(expand = expansion(mult = c(.03, .1))) +
   labs(
     title = sprintf("Canarias, %d-%d: el alquiler %s y el salario mediano sube un %s", ANIO_BASE, ANIO_FIN,
-                    if (max(g3_datos$indice[g3_datos$serie == "Alquiler" & g3_datos$anio == ANIO_FIN]) >= 200)
-                      "se duplica" else "sube mucho más",
-                    pct(g3_datos$indice[g3_datos$serie == "Salario mediano" & g3_datos$anio == ANIO_FIN] - 100, 0)),
-    subtitle = sprintf("Índice %d = 100. Precio de oferta del alquiler (€/m²) y ganancia bruta anual mediana, en euros corrientes",
-                       ANIO_BASE),
+                    if (g3_fin("Alquiler") >= 200) "se duplica" else "sube mucho más",
+                    pct(g3_fin("Salario mediano") - 100, 0)),
+    subtitle = sprintf("Índice %d = 100. Precio de oferta del alquiler (€/m²) y ganancia bruta anual mediana, euros corrientes. %d-%d estimado",
+                       ANIO_BASE, min(ANIOS_EST), ANIO_ULT),
     x = NULL, y = sprintf("Índice (%d = 100)", ANIO_BASE),
-    caption = "Fuente: elaboración de ODESOCAN · Canarias en Datos a partir de Idealista e INE (Encuesta Anual de Estructura Salarial).\nEl índice del alquiler usa el precio medio anual de oferta (€/m²); el del salario, la ganancia bruta anual mediana."
+    caption = paste0("Fuente: elaboración de ODESOCAN · Canarias en Datos a partir de Idealista e INE (Encuesta Anual de Estructura Salarial).\n",
+                     "El índice del alquiler usa el precio medio anual de oferta (€/m²); el del salario, la ganancia bruta anual mediana.\n",
+                     sprintf("%d-%d: salario proyectado por el modelo del pipeline de Vivienda (%s, reentrenado con la EAES %d).%s", min(ANIOS_EST), ANIO_ULT,
+                             ALGORITMO, ANIO_FIN,
+                             if (meses_ultimo == 12) "" else sprintf(" Alquiler de %d: media de %d meses.", ANIO_ULT, meses_ultimo)))
   ) +
   tema
 guardar(g3, "g3_indice_alquiler_salario_canarias.png")
@@ -464,6 +677,25 @@ g4 <- ggplot(g4_datos, aes(y = reorder(ccaa, esfuerzo_fin))) +
   theme(panel.grid.major.y = element_blank())
 guardar(g4, sprintf("g4_cambio_esfuerzo_%d_%d.png", ANIO_BASE, ANIO_FIN), h = 6.4)
 
+# G5. Ranking estimado del último año
+g5_datos <- filter(ranking_est, anio == ANIO_ULT)
+g5 <- ggplot(g5_datos, aes(esfuerzo_pct, reorder(ccaa, esfuerzo_pct), fill = cod == "05")) +
+  geom_col(width = 0.72, alpha = .85) +
+  geom_errorbarh(aes(xmin = esfuerzo_min, xmax = esfuerzo_max), height = 0.25, colour = col$navy_mid,
+                 linewidth = 0.4) +
+  geom_text(aes(x = esfuerzo_max, label = paste0("~", pct(esfuerzo_pct))), hjust = -0.2, size = 3.1,
+            family = FUENTE_GRAF, colour = col$navy_mid) +
+  scale_fill_manual(values = c(`TRUE` = col$teal, `FALSE` = col$gris), guide = "none") +
+  scale_x_continuous(labels = function(x) paste0(x, " %"), expand = expansion(mult = c(0, .14))) +
+  labs(
+    title = sprintf("Esfuerzo estimado para pagar el alquiler por comunidad autónoma, %d", ANIO_ULT),
+    subtitle = paste0("Porcentaje del salario bruto mensual mediano (proyectado) para alquilar 80 m². ",
+                      "Mediana de las 17 CCAA: ~", pct(median(g5_datos$esfuerzo_pct))),
+    x = NULL, y = NULL, caption = paste0(nota_fuente, "\n", nota_estimacion)
+  ) +
+  tema + theme(panel.grid.major.y = element_blank())
+guardar(g5, sprintf("g5_ranking_estimado_%d.png", ANIO_ULT), h = 6.6)
+
 # --- 6. Resumen en consola ----------------------------------------------------
 
 fin <- filter(serie_canarias, anio == ANIO_FIN)
@@ -472,4 +704,10 @@ message(sprintf("Canarias %d: alquiler 80 m² = %.0f €/mes | salario bruto men
                 ANIO_FIN, fin$alquiler_mensual, fin$salario_mensual, fin$esfuerzo_pct))
 message(sprintf("Mediana de las 17 CCAA: %.1f %% | Canarias: posición %d de 17 (1 = mayor esfuerzo) | diferencia %+.1f pp",
                 fin$mediana_ccaa, fin$posicion_canarias, fin$dif_pp_vs_mediana_ccaa))
+for (a in ANIOS_EST) {
+  e <- filter(serie_canarias_ext, anio == a)
+  message(sprintf("Canarias %d (estimación): alquiler 80 m² = %.0f €/mes | salario mensual proyectado = %.0f € | esfuerzo ~%.1f %% (%.1f-%.1f) | posición %d | mediana CCAA %.1f %%",
+                  a, e$alquiler_mensual, e$salario_mensual, e$esfuerzo_pct, e$esfuerzo_min, e$esfuerzo_max,
+                  e$posicion_canarias, e$mediana_ccaa))
+}
 message("Salidas en: ", dir_salida)
