@@ -60,6 +60,12 @@ SUPERFICIE_M2 <- 80   # vivienda de referencia (igual que Vivienda y Empleo)
 PAGAS         <- 12   # salario bruto anual prorrateado en 12 meses
 ANIO_BASE     <- 2015 # base de índices y comparación entre CCAA (los mínimos de Canarias son de 2013)
 FUENTE_GRAF   <- "Inter"
+# Precio del año en curso (incompleto). "ultimo_mes": último precio mensual
+# publicado, criterio del pipeline (prepare_price_monthly_proxy). "media_meses":
+# media de los meses publicados. Los años completos usan siempre la media anual.
+CRITERIO_ANIO_INCOMPLETO <- "ultimo_mes"
+MESES_ES <- c("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+              "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 
 ruta <- function(...) {
   p <- file.path(ruta_repo, ...)
@@ -195,10 +201,28 @@ alq_mensual <- readRDS(ruta("Vivienda", "1_extraccion", "precio_alquiler_mensual
 
 stopifnot(!anyDuplicated(alq_mensual[c("cod", "fecha")]))
 
+stopifnot(CRITERIO_ANIO_INCOMPLETO %in% c("ultimo_mes", "media_meses"))
 alq_anual <- alq_mensual |>
   mutate(anio = as.integer(format(fecha, "%Y"))) |>
   group_by(cod, anio) |>
-  summarise(n_meses = n(), precio_m2 = mean(precio_m2), .groups = "drop")
+  summarise(
+    n_meses       = n(),
+    fecha_ultima  = max(fecha),
+    precio_media  = mean(precio_m2),
+    precio_ultimo = precio_m2[which.max(fecha)],
+    .groups = "drop"
+  ) |>
+  mutate(
+    usa_ultimo = n_meses < 12 & CRITERIO_ANIO_INCOMPLETO == "ultimo_mes",
+    precio_m2  = if_else(usa_ultimo, precio_ultimo, precio_media),
+    criterio_precio = case_when(
+      n_meses == 12 ~ "media anual (12 meses)",
+      usa_ultimo    ~ sprintf("último precio disponible (%s de %s)",
+                              MESES_ES[as.integer(format(fecha_ultima, "%m"))], format(fecha_ultima, "%Y")),
+      TRUE          ~ sprintf("media de %d meses", n_meses)
+    )
+  ) |>
+  select(-usa_ultimo)
 
 alq_anual_completo <- filter(alq_anual, n_meses == 12)
 
@@ -324,7 +348,8 @@ pipeline <- readRDS(ruta("Vivienda", "3_modelado", "salario_destinado.rds")) |>
 #     (project_series() de 3_modelado/modelado.R, algoritmo elegido por el
 #     pipeline, misma semilla) con la EAES real hasta ANIO_FIN. Las proyecciones
 #     que publica hoy la web se conservan en la salida 10 para comparar.
-ANIOS_EST <- c(2025L, 2026L)
+ANIOS_EST <- seq.int(ANIO_FIN + 1L, max(alq_anual$anio))   # años con alquiler pero sin EAES
+stopifnot(length(ANIOS_EST) >= 1)
 
 ccaa_pipeline <- c(
   "Andalucía" = "01", "Aragón" = "02", "Principado de Asturias" = "03", "Islas Baleares" = "04",
@@ -403,12 +428,18 @@ message(sprintf("Proyección salarial: %s reentrenado hasta %d | error medio de 
 
 alq_est <- alq_anual |> filter(anio %in% ANIOS_EST)
 # El primer año estimado debe tener los 12 meses; el último puede estar incompleto
-if (any(alq_est$n_meses[alq_est$anio == min(ANIOS_EST)] != 12)) stop("Alquiler de ", min(ANIOS_EST), " incompleto.")
-meses_ultimo <- unique(alq_est$n_meses[alq_est$anio == max(ANIOS_EST)])
-if (length(meses_ultimo) != 1) stop("Las CCAA tienen distinto número de meses en ", max(ANIOS_EST), ".")
+# Solo el último año puede estar incompleto
+if (any(alq_est$n_meses[alq_est$anio < max(ANIOS_EST)] != 12)) stop("Hay años intermedios con el alquiler incompleto.")
+criterio_ultimo <- unique(alq_est$criterio_precio[alq_est$anio == max(ANIOS_EST)])
+if (length(criterio_ultimo) != 1) {
+  warning("Las CCAA no tienen el mismo último mes en ", max(ANIOS_EST), ": cada una usa el suyo (ver criterio_precio).")
+  criterio_ultimo <- "último precio disponible de cada CCAA"
+}
+ultimo_incompleto <- all(alq_est$n_meses[alq_est$anio == max(ANIOS_EST)] < 12)
+message(sprintf("Alquiler de %d: %s", max(ANIOS_EST), criterio_ultimo))
 
 estimacion <- proy |>
-  inner_join(select(alq_est, cod, anio, n_meses_alquiler = n_meses, precio_m2), by = c("cod", "anio")) |>
+  inner_join(select(alq_est, cod, anio, n_meses_alquiler = n_meses, criterio_precio, precio_m2), by = c("cod", "anio")) |>
   left_join(select(ccaa_ref, cod, ccaa), by = "cod") |>
   mutate(
     estadistico      = "mediana",
@@ -420,7 +451,7 @@ estimacion <- proy |>
     esfuerzo_max     = esfuerzo_pct / (1 - ERR_SAL),
     origen = if_else(n_meses_alquiler == 12,
                      "estimación: salario proyectado",
-                     sprintf("estimación: salario proyectado, alquiler de %d meses", n_meses_alquiler))
+                     paste0("estimación: salario proyectado, alquiler ", criterio_precio))
   )
 stopifnot(nrow(filter(estimacion, sexo == "total")) == 17 * length(ANIOS_EST))
 
@@ -453,7 +484,7 @@ ranking_est <- principal_ext |>
   mutate(posicion = min_rank(desc(esfuerzo_pct))) |>
   ungroup() |>
   arrange(anio, posicion) |>
-  select(anio, posicion, cod, ccaa, origen, precio_m2, n_meses_alquiler, alquiler_mensual,
+  select(anio, posicion, cod, ccaa, origen, precio_m2, n_meses_alquiler, criterio_precio, alquiler_mensual,
          salario_anual, salario_mensual, esfuerzo_pct, esfuerzo_min, esfuerzo_max)
 
 canarias_sexo <- esfuerzo_ext |>
@@ -525,7 +556,7 @@ nota_estimacion <- sprintf(paste0(
   "%d-%d: estimación con el salario mediano proyectado por el modelo del pipeline de Vivienda (%s, reentrenado con la EAES %d);\n",
   "barras = ±%s, error medio de ese modelo en validación.%s"),
   min(ANIOS_EST), max(ANIOS_EST), ALGORITMO, ANIO_FIN, pct(ERR_SAL * 100),
-  if (meses_ultimo == 12) "" else sprintf(" Alquiler de %d: media de %d meses.", max(ANIOS_EST), meses_ultimo))
+  if (!ultimo_incompleto) "" else sprintf(" Alquiler de %d: %s.", max(ANIOS_EST), criterio_ultimo))
 
 tema <- theme_minimal(base_family = FUENTE_GRAF, base_size = 11) +
   theme(
@@ -550,7 +581,7 @@ guardar <- function(p, nombre, w = 9, h = 5.6) {
 
 # G1. Evolución: Canarias frente al rango y la mediana de las CCAA (real + estimación)
 ANIO_ULT  <- max(ANIOS_EST)
-meses_txt <- if (meses_ultimo == 12) "" else sprintf(" (%d: alquiler de %d meses)", ANIO_ULT, meses_ultimo)
+meses_txt <- ""   # el criterio del alquiler del último año va en la nota al pie
 g1_datos  <- serie_canarias_ext |> mutate(est = origen != "real")
 g1_real   <- filter(g1_datos, !est)
 g1_est    <- filter(g1_datos, est | anio == ANIO_FIN)          # enlaza con el último año real
@@ -647,9 +678,9 @@ g3 <- ggplot(g3_datos, aes(anio, indice, colour = serie)) +
     x = NULL, y = sprintf("Índice (%d = 100)", ANIO_BASE),
     caption = paste0("Fuente: elaboración de ODESOCAN · Canarias en Datos a partir de Idealista e INE (Encuesta Anual de Estructura Salarial).\n",
                      "El índice del alquiler usa el precio medio anual de oferta (€/m²); el del salario, la ganancia bruta anual mediana.\n",
-                     sprintf("%d-%d: salario proyectado por el modelo del pipeline de Vivienda (%s, reentrenado con la EAES %d).%s", min(ANIOS_EST), ANIO_ULT,
+                     sprintf("%d-%d: salario proyectado por el modelo del pipeline de Vivienda (%s, reentrenado con la EAES %d).\n%s", min(ANIOS_EST), ANIO_ULT,
                              ALGORITMO, ANIO_FIN,
-                             if (meses_ultimo == 12) "" else sprintf(" Alquiler de %d: media de %d meses.", ANIO_ULT, meses_ultimo)))
+                             if (!ultimo_incompleto) "" else sprintf("Alquiler de %d: %s.", ANIO_ULT, criterio_ultimo)))
   ) +
   tema
 guardar(g3, "g3_indice_alquiler_salario_canarias.png")

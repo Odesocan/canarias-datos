@@ -4,7 +4,7 @@
 
 > **Resumen.** En 2024, alquilar una vivienda de 80 m² en Canarias costaba de media **1.101 € al mes** a precio de oferta. Esa cantidad equivale al **64,0 %** del salario bruto mensual mediano en las islas (1.719 €). Canarias es la **segunda comunidad con mayor esfuerzo**, solo por detrás de Illes Balears (68,7 %), y está **27,0 puntos por encima** de la mediana de las 17 CCAA (37,0 %). Entre 2015 y 2024 es la comunidad donde **más ha subido el esfuerzo (+26,3 pp)**: el precio del alquiler se ha duplicado (+105,9 %) y el salario mediano ha subido un 21,2 %.
 >
-> **Estimación 2025-2026.** Con el salario proyectado, el esfuerzo en Canarias sería de **~65,9 % en 2025** y **~66,0 % en 2026** (margen orientativo de 63,1 % a 68,9 %). Es decir, se mantendría en máximos, unos 27-28 puntos por encima de la mediana de las CCAA. Canarias aparece 3.ª, tras Illes Balears y Madrid, pero con Madrid está dentro del margen de error. **Son estimaciones, no datos observados**: el salario real de 2025 y 2026 aún no se ha publicado (ver apartado 2.7).
+> **Estimación 2025-2026.** Con el salario proyectado, el esfuerzo en Canarias sería de **~65,9 % en 2025** y **~66,7 % en 2026**, con el último precio disponible, de marzo de 2026 (margen orientativo de 63,1 % a 69,7 %). Es decir, se mantendría en máximos, unos 27-28 puntos por encima de la mediana de las CCAA. Canarias aparece 3.ª, tras Illes Balears y Madrid, pero con Madrid está dentro del margen de error. **Son estimaciones, no datos observados**: el salario real de 2025 y 2026 aún no se ha publicado (ver apartado 2.7).
 
 Todas las cifras proceden de `salidas/` y las genera `esfuerzo_alquiler_ccaa.R`.
 
@@ -93,7 +93,7 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 
 ### 2.7. Estimación 2025-2026 (`09_ranking_estimado_2025_2026.csv`, gráficos `g1`, `g3` y `g5`)
 
-**Qué es real y qué es estimado.** El alquiler de 2025 es real: media de los 12 meses. El de 2026 también es real, pero solo de enero a marzo. El salario de 2025 y 2026 **no se ha publicado todavía**, así que se usa una **proyección**.
+**Qué es real y qué es estimado.** El alquiler de 2025 es real: media de los 12 meses. Para 2026 se usa el **último precio disponible** (marzo de 2026: 15,6 €/m²). Es el mismo criterio que aplica el pipeline al año en curso (`prepare_price_monthly_proxy`). El script lo toma automáticamente de la extracción más reciente, de modo que al actualizarla cambia el mes de referencia. El parámetro `CRITERIO_ANIO_INCOMPLETO` permite usar en su lugar la media de los meses publicados. El salario de 2025 y 2026 **no se ha publicado todavía**, así que se usa una **proyección**.
 
 **De dónde sale el salario proyectado.** Del modelo que usa Canarias en Datos (`3_modelado/modelado.R`, función `project_series`): Random Forest con semilla fija, elegido por el pipeline frente a ARIMA, ETS, Prophet y XGBoost. Este análisis no publica la proyección que muestra hoy la web, sino que **reentrena el mismo modelo con la EAES real de 2024**. El motivo:
 
@@ -113,7 +113,7 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 |---|---|---|---|---|---|---|
 | 2024 (real) | 1.100,67 € | 1.719,32 € | 64,0 % | — | 2.ª | 37,0 % |
 | 2025 (estimado) | 1.186,00 € | 1.800,90 € (proyectado, +4,7 %) | **~65,9 %** | 63,1-68,8 % | 3.ª | 38,0 % |
-| 2026 (estimado; alquiler ene-mar) | 1.234,67 € | 1.871,59 € (proyectado, +3,9 %) | **~66,0 %** | 63,2-68,9 % | 3.ª | 38,5 % |
+| 2026 (estimado; alquiler de marzo) | 1.248,00 € | 1.871,59 € (proyectado, +3,9 %) | **~66,7 %** | 63,9-69,7 % | 3.ª | 38,9 % |
 
 **Lectura.**
 
@@ -121,11 +121,11 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 - **El cambio de posición se debe a Madrid y viene del alquiler, que es dato real.** En 2025 el precio de oferta sube un 12,6 % en Madrid, frente al 7,8 % de Canarias y el 6,9 % de Illes Balears.
 - **No se puede afirmar que Canarias esté por detrás de Madrid.** Su diferencia en 2025 es de 1,8 pp (~67,6 % frente a ~65,9 %), menor que el margen de error, así que no es concluyente. Lo robusto es que Canarias sigue en el grupo de cabeza con Illes Balears, Madrid y Cataluña, en torno al 60-70 %, muy por encima del resto.
 
-**Por sexo (estimado).** Con el salario mediano proyectado de cada sexo, el esfuerzo de las mujeres en Canarias sería de ~69,7 % en 2025 y ~71,2 % en 2026; el de los hombres, de ~65,4 % y ~65,2 %. **Es el resultado más frágil**: combina dos proyecciones independientes, y la brecha estimada (4,2 pp en 2025 y 6,0 pp en 2026) invierte la tendencia observada: la brecha real bajó de 6,6 pp en 2018 a 2,9 pp en 2024. No conviene publicarlo hasta tener el dato real.
+**Por sexo (estimado).** Con el salario mediano proyectado de cada sexo, el esfuerzo de las mujeres en Canarias sería de ~69,7 % en 2025 y ~72,0 % en 2026; el de los hombres, de ~65,4 % y ~65,9 %. **Es el resultado más frágil**: combina dos proyecciones independientes, y la brecha estimada (4,2 pp en 2025 y 6,0 pp en 2026) invierte la tendencia observada: la brecha real bajó de 6,6 pp en 2018 a 2,9 pp en 2024. No conviene publicarlo hasta tener el dato real.
 
 **Cautelas específicas.**
 
-- **Precio de 2026 parcial.** Es la media de enero a marzo y puede tener estacionalidad respecto a la media anual.
+- **El precio de 2026 es un solo mes.** El último precio disponible (marzo) no es una media anual y puede recoger estacionalidad, así que no es del todo comparable con los años anteriores. Con la media de enero a marzo (15,43 €/m²) el esfuerzo de Canarias en 2026 sería del ~66,0 %.
 - **Límite de Random Forest.** No proyecta valores por encima del máximo que ha visto al entrenar. Por eso País Vasco, con el salario más alto, sale con −0,4 % en 2025, y su esfuerzo estimado puede estar algo sobrevalorado. En Canarias, con el salario más bajo, no hay ese límite.
 - **Hay que sustituir la estimación por el dato real** cuando el INE publique la EAES 2025.
 
@@ -146,7 +146,7 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 **b) Diferencias con lo que publica hoy el pipeline de Vivienda (`08_contraste_pipeline_vivienda.csv`).**
 - 2008-2023: el pipeline da valores unos 0,1 pp más altos, por el error a).
 - 2024: el pipeline lo marca como **proyección** (63,9 %) porque su extracción de la EAES llega a 2023. La EAES 2024 ya es real (Empleo la tiene): **64,0 %**.
-- 2025-2026: el pipeline publica 66,1 % y 67,6 %, con salarios proyectados desde 2023. En 2026 usa además el precio de un solo mes (marzo, 15,62 €/m²) en vez de la media de los meses disponibles (15,43 €/m²). Este análisis estima ~65,9 % y ~66,0 % (apartado 2.7).
+- 2025-2026: el pipeline publica 66,1 % y 67,6 %, con salarios proyectados desde 2023. En 2026 usa el último precio disponible (marzo, 15,62 €/m², con el «2» sobrante). Este análisis aplica el mismo criterio de precio y estima ~65,9 % y ~66,7 % (apartado 2.7). La diferencia de 0,9 pp en 2026 se explica por completo por dos factores: el salario reentrenado con 2024 (+1,2 %) y el error del «2» (+0,1 %).
 - Al proyectar desde 2023 sin la EAES 2024, el pipeline genera **caídas salariales en 2025** en Madrid, Navarra, País Vasco, Aragón y Cataluña respecto al 2024 real. Esto **cambia el ranking que publica la web**. Para corregirlo hay que actualizar la extracción de la EAES de Vivienda (tabla 28191) para que incluya 2024 y volver a ejecutar el modelado.
 
 **c) Criterios distintos entre secciones.** Vivienda usa la mediana salarial y Empleo la media. Para Canarias en 2024 eso da 64,0 % frente a 52,6 % para el «mismo» indicador. Conviene unificar o etiquetar cada cifra.
@@ -159,7 +159,7 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 - **Media regional.** El precio es el promedio de Canarias; no recoge diferencias entre islas ni municipios.
 - **Mediana de las 17 CCAA** es una mediana simple de comunidades, no un dato de España.
 - Euros corrientes: el cociente no depende de la inflación, pero los índices del gráfico `g3` son nominales.
-- **2025-2026 son estimaciones**: el salario proyectado lleva un error medio del 4,3 % y el alquiler de 2026 es de solo 3 meses. En los gráficos y tablas aparecen con «~», línea discontinua, fondo gris y la columna `origen`.
+- **2025-2026 son estimaciones**: el salario proyectado lleva un error medio del 4,3 % y el alquiler de 2026 es el de un solo mes (el último disponible). En los gráficos y tablas aparecen con «~», línea discontinua, fondo gris y la columna `origen`.
 
 ## 6. Ficheros
 

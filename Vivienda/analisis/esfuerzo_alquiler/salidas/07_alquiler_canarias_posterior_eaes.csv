@@ -1,4 +1,4 @@
-﻿"cod";"anio";"n_meses";"precio_m2";"alquiler_mensual_80m2";"var_vs_anio_anterior_pct"
-"05";"2024";"12";"13,76";"1100,67";
-"05";"2025";"12";"14,82";"1186,00";"7,75"
-"05";"2026";"3";"15,43";"1234,67";"4,10"
+﻿"cod";"anio";"n_meses";"fecha_ultima";"precio_media";"precio_ultimo";"precio_m2";"criterio_precio";"alquiler_mensual_80m2";"var_vs_anio_anterior_pct"
+"05";"2024";"12";"2024-12-01";"13,76";"14,1";"13,76";"media anual (12 meses)";"1100,67";
+"05";"2025";"12";"2025-12-01";"14,82";"15,3";"14,82";"media anual (12 meses)";"1186,00";"7,75"
+"05";"2026";"3";"2026-03-01";"15,43";"15,6";"15,60";"último precio disponible (marzo de 2026)";"1248,00";"5,23"
