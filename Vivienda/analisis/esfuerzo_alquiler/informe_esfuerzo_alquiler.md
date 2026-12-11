@@ -5,6 +5,8 @@
 > **Resumen.** En 2024, alquilar una vivienda de 80 m² en Canarias costaba de media **1.101 € al mes** a precio de oferta. Esa cantidad equivale al **64,0 %** del salario bruto mensual mediano en las islas (1.719 €). Canarias es la **segunda comunidad con mayor esfuerzo**, solo por detrás de Illes Balears (68,7 %), y está **27,0 puntos por encima** de la mediana de las 17 CCAA (37,0 %). Entre 2015 y 2024 es la comunidad donde **más ha subido el esfuerzo (+26,3 pp)**: el precio del alquiler se ha duplicado (+105,9 %) y el salario mediano ha subido un 21,2 %.
 >
 > **Estimación 2025-2026.** Con el salario proyectado, el esfuerzo en Canarias sería de **~65,9 % en 2025** y **~66,7 % en 2026**, con el último precio disponible, de marzo de 2026 (margen orientativo de 63,1 % a 69,7 %). Es decir, se mantendría en máximos, unos 27-28 puntos por encima de la mediana de las CCAA. Canarias aparece 3.ª, tras Illes Balears y Madrid, pero con Madrid está dentro del margen de error. **Son estimaciones, no datos observados**: el salario real de 2025 y 2026 aún no se ha publicado (ver apartado 2.7).
+>
+> **Con el salario mínimo (SMI).** Una persona que cobra el SMI necesita en 2026 el **87,6 %** de su salario bruto mensual para alquilar 80 m² en Canarias. El alquiler (1.248 €) ya **supera la nómina ordinaria del SMI** (1.221 €). Son datos observados: el SMI lo fija el BOE. Con el SMI Canarias está 4.ª de 17, porque al ser una cuantía igual en todo el país solo cuenta el precio. Pero el SMI pesa más en Canarias que en ninguna otra comunidad: equivale al **76,9 % del salario mediano canario** (ver apartado 2.8).
 
 Todas las cifras proceden de `salidas/` y las genera `esfuerzo_alquiler_ccaa.R`.
 
@@ -129,6 +131,55 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 - **Límite de Random Forest.** No proyecta valores por encima del máximo que ha visto al entrenar. Por eso País Vasco, con el salario más alto, sale con −0,4 % en 2025, y su esfuerzo estimado puede estar algo sobrevalorado. En Canarias, con el salario más bajo, no hay ese límite.
 - **Hay que sustituir la estimación por el dato real** cuando el INE publique la EAES 2025.
 
+### 2.8. Esfuerzo con el Salario Mínimo Interprofesional (`11` a `14`, gráficos `g6` y `g7`)
+
+**Indicador.** Es el mismo de los apartados anteriores, pero con el SMI en lugar del salario mediano:
+
+```
+esfuerzo SMI (%) = (precio €/m² × 80 m²) / (SMI anual / 12) × 100
+```
+
+- **SMI anual:** cuantía mensual × 14 pagas, tal como lo computan los propios Reales Decretos. En 2021 se ponderan los meses: 950 € de enero a agosto (prórroga del RD 231/2020) y 965 € desde el 1 de septiembre (RD 817/2021), lo que da 13.370 €/año.
+- **Complementario:** el alquiler frente a la **nómina ordinaria** (SMI anual / 14), es decir, un mes sin paga extra.
+- **Alquiler:** el mismo criterio que el resto del análisis (media anual; en 2026, último precio disponible).
+- **Ventaja:** el SMI es una cuantía legal, no una estimación, así que **2025 y 2026 son datos observados**.
+
+**Fuente del SMI.** Un Real Decreto por año, publicado en el BOE (`datos/smi_boe.csv`, con la referencia de cada norma). El script comprueba el SMI anual calculado contra el cómputo anual que fijan los propios decretos en 2013, 2016, 2018, 2019 y 2022-2026, y coincide en todos.
+
+**Canarias** (`12_smi_canarias_serie.csv`)
+
+| Año | Alquiler 80 m² | SMI mensual (anual / 12) | Esfuerzo con el SMI | Frente a la nómina ordinaria | Posición (17 CCAA) | Mediana CCAA |
+|---|---|---|---|---|---|---|
+| 2008 | 706,67 € | 700,00 € | **101,0 %** | 117,8 % | — | — (panel desde 2011) |
+| 2013 | 510,67 € | 752,85 € | 67,8 % (mínimo) | 79,1 % | 6.ª | 65,2 % |
+| 2018 | 736,67 € | 858,55 € | 85,8 % | 100,1 % | 5.ª | 65,5 % |
+| 2019 | 785,33 € | 1.050,00 € | 74,8 % | 87,3 % | 5.ª | 55,7 % |
+| 2021 | 790,00 € | 1.114,17 € | 70,9 % | 82,7 % | 5.ª | 56,5 % |
+| 2024 | 1.100,67 € | 1.323,00 € | 83,2 % | 97,1 % | 5.ª | 61,2 % |
+| 2025 | 1.186,00 € | 1.381,33 € | 85,9 % | 100,2 % | 4.ª | 61,5 % |
+| 2026 (alquiler de marzo) | 1.248,00 € | 1.424,50 € | **87,6 %** | **102,2 %** | 4.ª | 60,1 % |
+
+Serie completa en `12_smi_canarias_serie.csv`.
+
+**Lectura.**
+
+1. **Para quien cobra el SMI, el alquiler de 80 m² en Canarias ya cuesta más que una nómina ordinaria.** En 2026 son 1.248 € frente a 1.221 €. En 2025 estaban prácticamente igualados (1.186 € frente a 1.184 €). En 2026 ocurre lo mismo en otras tres comunidades: Madrid, Illes Balears y Cataluña.
+2. **Las subidas del SMI frenaron el esfuerzo, pero el alquiler se ha comido el efecto.**
+   - La subida de 2019 (+22,3 %) bajó el esfuerzo del 85,8 % al 74,8 %.
+   - Desde 2021 (70,9 %), el esfuerzo no ha dejado de subir hasta el 87,6 % de 2026.
+   - Entre 2019 y 2024, con años completos en ambos extremos, el SMI anual sube un 26,0 % y el alquiler un 40,2 %.
+3. **Con el SMI, Canarias es 4.ª (2026) o 5.ª (2024), no 2.ª.**
+   - El SMI es igual en todo el país, así que la posición depende solo del precio del alquiler. En 2026 el de Canarias (15,6 €/m²) es más bajo que los de Madrid, Illes Balears y Cataluña.
+   - En 2024 País Vasco (83,8 %) quedaba justo por encima de Canarias (83,2 %); en 2026 Canarias lo supera (87,6 % frente a 85,4 %).
+   - La 2.ª posición con el salario mediano se debe a que Canarias tiene los salarios más bajos, no los alquileres más caros.
+4. **En Canarias el SMI está más cerca del salario típico que en ninguna otra comunidad** (`14_smi_sobre_salario_mediano_2024.csv`). En 2024 el SMI equivale al **76,9 % del salario mediano canario**, el porcentaje más alto de las 17 comunidades; en País Vasco es el 49,7 %. Por eso el SMI es aquí una referencia especialmente relevante: la distancia entre «salario mínimo» y «salario típico» es la menor de España.
+
+**Cautelas.**
+
+- **El SMI corresponde a una jornada completa.** Quien trabaja a tiempo parcial cobra la parte proporcional y su esfuerzo es mayor.
+- **Es salario bruto, como en el resto del análisis.**
+- **2027 no se calcula.** El SMI de 2027 ya está fijado (1.286 €/mes, RD 1013/2026: +5,3 %), pero aún no hay precio del alquiler de 2027. Para que el esfuerzo de una persona con el SMI no aumentara en 2027, el alquiler tendría que subir menos de un 5,3 % respecto al precio con el que se compare. Esto es una identidad aritmética, no una previsión.
+
 ## 3. Comprobaciones realizadas
 
 1. **Unidades del salario.** La tabla INE 28191 está en euros anuales (`T3_Unidad = "Euros"`; mediana de Canarias en 2024: 20.631,84 €). Dividir entre 12 es correcto.
@@ -138,6 +189,7 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 5. **Meses completos.** Las 17 CCAA no tienen ningún mes vacío dentro de su serie. Los primeros años incompletos se descartan: Aragón 2008, Extremadura 2009, La Rioja, Navarra y País Vasco 2010.
 6. **Códigos territoriales.** Idealista asigna a La Rioja el código 26 (provincial) y el INE el 17. Se recodifica explícitamente; el cruce se hace por código y no por nombre.
 7. **Cálculo manual de 2024:** 13,7583 €/m² × 80 = 1.100,67 €; 20.631,84 / 12 = 1.719,32 €; 1.100,67 / 1.719,32 = 64,02 %. ✓
+8. **SMI.** Las cuantías salen del BOE: un Real Decreto por año, verificado uno a uno. El cómputo anual se contrasta con el que fijan los propios decretos (por ejemplo, 15.876 € en 2024 y 17.094 € en 2026). Cálculo manual de 2026: 1.221 € × 14 = 17.094 €; / 12 = 1.424,50 €; 1.248 / 1.424,50 = 87,6 %. ✓
 
 ## 4. Incidencias detectadas en los pipelines
 
@@ -175,8 +227,13 @@ Con la ganancia **media**, que es el criterio de la sección Empleo, el esfuerzo
 | `salidas/06_canarias_por_sexo.csv` | Canarias por sexo (2025-2026 estimado) |
 | `salidas/07_alquiler_canarias_posterior_eaes.csv` | Alquiler de Canarias 2024-2026 y variación anual |
 | `salidas/08_contraste_pipeline_vivienda.csv` | Comparación con `3_modelado/salario_destinado.rds` |
+| `datos/smi_boe.csv` | SMI 2008-2027 por tramo de vigencia, con el Real Decreto y la referencia del BOE |
+| `salidas/11_esfuerzo_smi_ccaa.csv` | Esfuerzo con el SMI, todas las CCAA y años (prorrateado y frente a la nómina ordinaria) |
+| `salidas/12_smi_canarias_serie.csv` | Canarias: SMI frente a salario mediano, posición y mediana de las CCAA |
+| `salidas/13_ranking_smi_2026.csv` | Ranking con el SMI, 2026 |
+| `salidas/14_smi_sobre_salario_mediano_2024.csv` | Peso del SMI sobre el salario mediano por CCAA |
 | `salidas/09_ranking_estimado_2025_2026.csv` | Ranking estimado de 2025 y 2026 con margen orientativo |
 | `salidas/10_contraste_proyeccion_web_vs_reentrenada.csv` | Salario y esfuerzo con la proyección de la web frente a la reentrenada |
-| `salidas/g1…g5*.png` | Gráficos con la paleta de ODESOCAN (g5: ranking estimado de 2026) |
+| `salidas/g1…g7*.png` | Gráficos con la paleta de ODESOCAN (g5: ranking estimado de 2026; g6: Canarias, SMI frente a salario mediano; g7: ranking con el SMI, 2026) |
 
 CSV con separador `;` y coma decimal (formato Excel en español).

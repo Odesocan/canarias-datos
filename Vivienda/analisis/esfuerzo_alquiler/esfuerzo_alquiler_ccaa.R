@@ -520,6 +520,95 @@ pipeline <- pipeline |>
                    esfuerzo_este_analisis = esfuerzo_pct), by = "anio") |>
   mutate(diferencia_pp = esfuerzo_pipeline - esfuerzo_este_analisis)
 
+# 3i. Esfuerzo con el Salario Mínimo Interprofesional (SMI)
+#     Cuantías del BOE (datos/smi_boe.csv, un Real Decreto por año). El SMI es
+#     una cuantía legal: no hay que estimarlo, así que con él todos los años
+#     con alquiler son observados, incluido el año en curso.
+#     - SMI anual = cuantía mensual × 14 pagas, ponderando los meses de vigencia
+#       (en 2021: 950 € de enero a agosto y 965 € desde el 1 de septiembre).
+#     - Indicador principal: SMI anual / 12 (igual que con la EAES, comparable).
+#     - Complementario: SMI anual / 14 = nómina ordinaria de un mes sin paga extra.
+smi_tramos <- read_csv(file.path(dir_script, "datos", "smi_boe.csv"), show_col_types = FALSE,
+                       col_types = cols(desde = col_date(), hasta = col_date(), .default = col_guess()))
+smi <- smi_tramos |>
+  mutate(meses = (as.integer(format(hasta, "%Y")) - as.integer(format(desde, "%Y"))) * 12 +
+                 as.integer(format(hasta, "%m")) - as.integer(format(desde, "%m")) + 1) |>
+  group_by(anio) |>
+  summarise(
+    meses_cubiertos = sum(meses),
+    smi_anual = sum(smi_mes * 14 * meses / 12),
+    smi_mes_vigente_fin = smi_mes[which.max(hasta)],
+    norma = paste(unique(norma), collapse = " + "),
+    boe   = paste(unique(boe), collapse = " + "),
+    .groups = "drop"
+  )
+if (any(smi$meses_cubiertos != 12)) stop("Algún año del SMI no cubre los 12 meses.")
+if (anyDuplicated(smi$anio) || any(diff(smi$anio) != 1)) stop("La serie del SMI tiene huecos.")
+
+# Control con las cuantías anuales que fijan los propios Reales Decretos
+smi_anual_boe <- c(`2013` = 9034.20, `2016` = 9172.80, `2018` = 10302.60, `2019` = 12600,
+                   `2022` = 14000, `2023` = 15120, `2024` = 15876, `2025` = 16576, `2026` = 17094)
+ctrl_smi <- smi$smi_anual[match(as.integer(names(smi_anual_boe)), smi$anio)] - smi_anual_boe
+if (any(abs(ctrl_smi) > 0.01)) stop("El SMI anual calculado no coincide con el del BOE.")
+message(sprintf("SMI: %d-%d (%d años) | control con el cómputo anual del BOE: OK",
+                min(smi$anio), max(smi$anio), nrow(smi)))
+
+smi <- smi |>
+  mutate(smi_mensual_prorrateado = smi_anual / 12,
+         smi_nomina_ordinaria    = smi_anual / 14)
+
+# Alquiler: años completos (media de 12 meses) y el año en curso (criterio_precio)
+anio_alq_max <- max(alq_anual$anio)
+esfuerzo_smi <- alq_anual |>
+  filter(n_meses == 12 | anio == anio_alq_max) |>
+  inner_join(smi, by = "anio") |>
+  left_join(select(ccaa_ref, cod, ccaa), by = "cod") |>
+  mutate(
+    alquiler_mensual        = precio_m2 * SUPERFICIE_M2,
+    esfuerzo_smi_pct        = alquiler_mensual / smi_mensual_prorrateado * 100,
+    esfuerzo_smi_nomina_pct = alquiler_mensual / smi_nomina_ordinaria * 100,
+    alquiler_supera_nomina  = alquiler_mensual > smi_nomina_ordinaria
+  ) |>
+  select(cod, ccaa, anio, precio_m2, criterio_precio, alquiler_mensual, smi_anual,
+         smi_mensual_prorrateado, smi_nomina_ordinaria, esfuerzo_smi_pct,
+         esfuerzo_smi_nomina_pct, alquiler_supera_nomina, norma, boe) |>
+  arrange(cod, anio)
+
+anios_panel_smi <- esfuerzo_smi |> count(anio) |> filter(n == 17) |> pull(anio)
+ANIO_FIN_SMI <- max(anios_panel_smi)
+
+contexto_smi <- esfuerzo_smi |>
+  filter(anio %in% anios_panel_smi) |>
+  group_by(anio) |>
+  mutate(posicion = min_rank(desc(esfuerzo_smi_pct))) |>
+  summarise(mediana_ccaa_smi = median(esfuerzo_smi_pct), minimo_ccaa_smi = min(esfuerzo_smi_pct),
+            maximo_ccaa_smi = max(esfuerzo_smi_pct), posicion_canarias_smi = posicion[cod == "05"],
+            n_ccaa_supera_nomina = sum(alquiler_supera_nomina), .groups = "drop")
+
+# Serie de Canarias: SMI frente a salario mediano (real o estimado)
+smi_canarias <- esfuerzo_smi |>
+  filter(cod == "05") |>
+  left_join(contexto_smi, by = "anio") |>
+  left_join(select(serie_canarias_ext, anio, salario_anual_mediano = salario_anual,
+                   esfuerzo_salario_mediano_pct = esfuerzo_pct, origen_salario_mediano = origen),
+            by = "anio") |>
+  mutate(smi_sobre_salario_mediano_pct = smi_anual / salario_anual_mediano * 100) |>
+  select(-norma, -boe)
+
+ranking_smi <- esfuerzo_smi |>
+  filter(anio == ANIO_FIN_SMI) |>
+  mutate(posicion = min_rank(desc(esfuerzo_smi_pct))) |>
+  arrange(posicion)
+
+# Peso del SMI sobre el salario mediano por CCAA en el último año con EAES real
+smi_vs_mediana <- salarios |>
+  filter(estadistico == "mediana", sexo == "total", anio == ANIO_FIN, cod != "00") |>
+  left_join(select(ccaa_ref, cod, ccaa), by = "cod") |>
+  mutate(smi_anual = smi$smi_anual[smi$anio == ANIO_FIN],
+         smi_sobre_salario_mediano_pct = smi_anual / salario * 100) |>
+  arrange(desc(smi_sobre_salario_mediano_pct)) |>
+  select(cod, ccaa, anio, salario_mediano = salario, smi_anual, smi_sobre_salario_mediano_pct)
+
 # --- 4. Exportación -----------------------------------------------------------
 
 exportar <- function(df, nombre) {
@@ -536,6 +625,10 @@ exportar(canarias_sexo,              "06_canarias_por_sexo.csv")
 exportar(alquiler_reciente_canarias, "07_alquiler_canarias_posterior_eaes.csv")
 exportar(pipeline,                   "08_contraste_pipeline_vivienda.csv")
 exportar(contraste_proyecciones,     "10_contraste_proyeccion_web_vs_reentrenada.csv")
+exportar(esfuerzo_smi,               "11_esfuerzo_smi_ccaa.csv")
+exportar(smi_canarias,               "12_smi_canarias_serie.csv")
+exportar(ranking_smi,                sprintf("13_ranking_smi_%d.csv", ANIO_FIN_SMI))
+exportar(smi_vs_mediana,             sprintf("14_smi_sobre_salario_mediano_%d.csv", ANIO_FIN))
 exportar(ranking_est,                sprintf("09_ranking_estimado_%d_%d.csv", min(ANIOS_EST), max(ANIOS_EST)))
 
 # --- 5. Gráficos (paleta ODESOCAN) --------------------------------------------
@@ -727,6 +820,66 @@ g5 <- ggplot(g5_datos, aes(esfuerzo_pct, reorder(ccaa, esfuerzo_pct), fill = cod
   tema + theme(panel.grid.major.y = element_blank())
 guardar(g5, sprintf("g5_ranking_estimado_%d.png", ANIO_ULT), h = 6.6)
 
+# G6. Canarias: esfuerzo con el SMI frente al esfuerzo con el salario mediano
+nota_smi <- paste0(
+  "Fuente: elaboración de ODESOCAN · Canarias en Datos a partir de Idealista (precio de oferta del alquiler, €/m²),\n",
+  "BOE (Reales Decretos del SMI) e INE (Encuesta Anual de Estructura Salarial).\n",
+  "Esfuerzo = alquiler mensual de 80 m² / (salario bruto anual / 12) × 100. SMI anual = 14 pagas.",
+  if (!ultimo_incompleto) "" else sprintf("\nAlquiler de %d: %s.", anio_alq_max, criterio_ultimo))
+g6_datos <- smi_canarias |>
+  select(anio, `Con el SMI` = esfuerzo_smi_pct, `Con el salario mediano` = esfuerzo_salario_mediano_pct,
+         origen_salario_mediano) |>
+  pivot_longer(c(`Con el SMI`, `Con el salario mediano`), names_to = "serie", values_to = "esfuerzo") |>
+  filter(!is.na(esfuerzo)) |>
+  mutate(est = serie == "Con el salario mediano" & !is.na(origen_salario_mediano) & origen_salario_mediano != "real")
+g6_fin <- filter(g6_datos, anio == max(anio))
+g6 <- ggplot(g6_datos, aes(anio, esfuerzo, colour = serie)) +
+  geom_hline(yintercept = 100, colour = col$red, linewidth = 0.5, linetype = "22") +
+  annotate("text", x = min(g6_datos$anio) + 1, y = 102, hjust = 0, vjust = 0, size = 3, family = FUENTE_GRAF,
+           colour = col$red, label = "100 % = el alquiler se lleva todo el salario") +
+  geom_line(data = filter(g6_datos, !est), linewidth = 1.3) +
+  geom_line(data = filter(g6_datos, serie == "Con el salario mediano", est | anio == ANIO_FIN),
+            linewidth = 1.1, linetype = "42") +
+  geom_point(data = filter(g6_datos, !est), size = 1.7) +
+  geom_point(data = filter(g6_datos, est), shape = 21, fill = "white", size = 2.1, stroke = 1) +
+  geom_text(data = g6_fin, aes(label = paste0(if_else(est, "~", ""), pct(esfuerzo))), hjust = -0.2,
+            size = 3.3, fontface = "bold", family = FUENTE_GRAF, show.legend = FALSE) +
+  scale_colour_manual(NULL, values = c("Con el SMI" = col$red, "Con el salario mediano" = col$teal)) +
+  scale_x_continuous(breaks = seq(2008, max(g6_datos$anio), 2), expand = expansion(mult = c(.02, .1))) +
+  scale_y_continuous(labels = function(x) paste0(x, " %"), limits = c(0, NA),
+                     expand = expansion(mult = c(0, .06))) +
+  labs(
+    title = sprintf("Alquilar 80 m² en Canarias cuesta el %s del salario mínimo (%d)",
+                    pct(smi_canarias$esfuerzo_smi_pct[smi_canarias$anio == max(smi_canarias$anio)]),
+                    max(smi_canarias$anio)),
+    subtitle = "Porcentaje del salario bruto mensual (anual / 12) necesario para alquilar 80 m² en Canarias.\nSalario mediano: línea discontinua = estimación (salario proyectado)",
+    x = NULL, y = "% del salario bruto mensual", caption = nota_smi
+  ) +
+  tema
+guardar(g6, "g6_canarias_smi_vs_salario_mediano.png", h = 5.9)
+
+# G7. Ranking por CCAA con el SMI (último año)
+g7 <- ggplot(ranking_smi, aes(esfuerzo_smi_pct, reorder(ccaa, esfuerzo_smi_pct), fill = cod == "05")) +
+  geom_col(width = 0.72) +
+  geom_vline(xintercept = 100, colour = col$red, linetype = "22", linewidth = 0.5) +
+  geom_text(aes(label = pct(esfuerzo_smi_pct)), hjust = -0.15, size = 3.2, family = FUENTE_GRAF,
+            colour = col$navy_mid) +
+  scale_fill_manual(values = c(`TRUE` = col$teal, `FALSE` = col$gris), guide = "none") +
+  scale_x_continuous(labels = function(x) paste0(x, " %"), expand = expansion(mult = c(0, .12))) +
+  labs(
+    title = sprintf("Esfuerzo para pagar el alquiler con el salario mínimo, %d", ANIO_FIN_SMI),
+    subtitle = sprintf("Porcentaje del SMI (%s €/año, 14 pagas, prorrateado en 12 meses) para alquilar 80 m². Mediana de las 17 CCAA: %s",
+                       format(smi$smi_anual[smi$anio == ANIO_FIN_SMI], big.mark = ".", decimal.mark = ","),
+                       pct(median(ranking_smi$esfuerzo_smi_pct))),
+    x = NULL, y = NULL,
+    caption = paste0(
+      "Fuente: elaboración de ODESOCAN · Canarias en Datos a partir de Idealista (precio de oferta del alquiler, €/m²)\n",
+      "y BOE (Reales Decretos del SMI). Esfuerzo = alquiler mensual de 80 m² / (SMI anual / 12) × 100.",
+      if (!ultimo_incompleto) "" else sprintf("\nAlquiler de %d: %s.", anio_alq_max, criterio_ultimo))
+  ) +
+  tema + theme(panel.grid.major.y = element_blank(), plot.subtitle = element_text(size = 9.5))
+guardar(g7, sprintf("g7_ranking_smi_%d.png", ANIO_FIN_SMI), h = 6.6)
+
 # --- 6. Resumen en consola ----------------------------------------------------
 
 fin <- filter(serie_canarias, anio == ANIO_FIN)
@@ -740,5 +893,13 @@ for (a in ANIOS_EST) {
   message(sprintf("Canarias %d (estimación): alquiler 80 m² = %.0f €/mes | salario mensual proyectado = %.0f € | esfuerzo ~%.1f %% (%.1f-%.1f) | posición %d | mediana CCAA %.1f %%",
                   a, e$alquiler_mensual, e$salario_mensual, e$esfuerzo_pct, e$esfuerzo_min, e$esfuerzo_max,
                   e$posicion_canarias, e$mediana_ccaa))
+}
+for (a in c(2008L, 2018L, 2019L, ANIO_FIN, ANIO_FIN_SMI)) {
+  e <- filter(smi_canarias, anio == a)
+  if (nrow(e) == 1) message(sprintf("SMI Canarias %d: alquiler %.0f € | SMI/12 %.0f € | esfuerzo %.1f %% | nómina ordinaria %.0f € (%.1f %%) | posición %s | mediana CCAA %s",
+                                    a, e$alquiler_mensual, e$smi_mensual_prorrateado, e$esfuerzo_smi_pct,
+                                    e$smi_nomina_ordinaria, e$esfuerzo_smi_nomina_pct,
+                                    ifelse(is.na(e$posicion_canarias_smi), "-", e$posicion_canarias_smi),
+                                    ifelse(is.na(e$mediana_ccaa_smi), "-", sprintf("%.1f %%", e$mediana_ccaa_smi))))
 }
 message("Salidas en: ", dir_salida)
