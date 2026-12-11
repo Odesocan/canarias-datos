@@ -51,6 +51,14 @@ jobs:
         with:
           python-version: "3.12"
           requirements: "Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt"
+          extra-packages: "pytest"
+
+      # Tests del parser del scraper. Un fallo de parseo no rompe nada aguas
+      # abajo (el «2» de «€/m2» se pegaba a todos los precios: 15,6 -> 15,62),
+      # así que se comprueba antes de scrapear.
+      - name: Tests del scraper de Idealista
+        working-directory: Vivienda/fuentes/scrapings/alquiler_historico_ccaa
+        run: python3 -m pytest tests -q
 
       - name: Setup Chrome
         uses: browser-actions/setup-chrome@v1

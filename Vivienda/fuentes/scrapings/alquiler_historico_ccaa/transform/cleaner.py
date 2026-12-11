@@ -37,7 +37,7 @@ class HistoricoCleaner:
 
     Transformaciones:
     1. Split "Marzo 2026" → mes=3, periodo=2026, mes_nombre="Marzo"
-    2. Parse "12,5 €/m²" → 12.5 (float)
+    2. Parse "12,5 €/m2" o "12,5 €/m²" → 12.5 (float)
     3. Parse "1,2%" → 1.2, "-" → None, "n.d." → None
     4. Deduplicación por (comunidad, mes, periodo)
     5. Validación de rangos
@@ -194,58 +194,72 @@ class HistoricoCleaner:
     def _parse_spanish_decimal(text: Any) -> Optional[float]:
         """
         Parsea un número en formato español a float.
-        Maneja: "12,5", "1.234,56", "12,5 €/m²", "-", "n.d."
+        Maneja: "12,5", "1.234,56", "12,5 €/m2", "12,5 €/m²", "-", "n.d."
+
+        La unidad se elimina antes de buscar el número. Antes se borraba todo
+        carácter que no fuera dígito, coma, punto o guion, y el «2» de «m2»
+        sobrevivía: "15,6 €/m2" se convertía en 15,62 y "10 €/m2" en 102.
         """
-        if text is None:
+        if _is_null_token(text):
             return None
-
-        s = str(text).strip()
-
-        # Valores nulos conocidos
-        if s in ("-", "--", "n.d.", "nd", "s.d.", "sd", "", "N/A", "n/a"):
-            return None
-
-        # Eliminar símbolos no numéricos (€, /m², espacios, etc.)
-        cleaned = re.sub(r"[^\d,.\-]", "", s)
-
-        if not cleaned or cleaned == "-":
-            return None
-
-        # Formato español: punto = miles, coma = decimal
-        if "," in cleaned and "." in cleaned:
-            cleaned = cleaned.replace(".", "").replace(",", ".")
-        elif "," in cleaned:
-            cleaned = cleaned.replace(",", ".")
-
-        try:
-            return float(cleaned)
-        except ValueError:
-            return None
+        s = _UNIDAD_PRECIO_RE.sub(" ", str(text))
+        return _extract_spanish_number(s)
 
     @staticmethod
     def _parse_percentage(text: Any) -> Optional[float]:
         """
         Parsea un porcentaje en formato español a float.
-        Maneja: "1,2%", "-0,5%", "1.2%", "-", "n.d."
+        Maneja: "1,2%", "+ 1,3 %", "- 0,5 %", "-0,5%", "1.2%", "-", "n.d."
         """
-        if text is None:
+        if _is_null_token(text):
             return None
+        s = str(text).replace("%", " ")
+        return _extract_spanish_number(s)
 
-        s = str(text).strip()
 
-        if s in ("-", "--", "n.d.", "nd", "s.d.", "sd", "", "N/A", "n/a"):
-            return None
+# ── Parseo numérico en formato español ────────────────────────────────────
 
-        # Eliminar el símbolo de porcentaje y espacios
-        cleaned = re.sub(r"[^\d,.\-]", "", s)
+_NULL_TOKENS = {"-", "--", "n.d.", "nd", "s.d.", "sd", "", "n/a"}
 
-        if not cleaned or cleaned == "-":
-            return None
+# Unidad de precio de Idealista: "€/m2", "€/m²", "€ / m2", "eur/m2"...
+# Se quita entera antes de buscar el número para que el exponente nunca se
+# confunda con una cifra.
+_UNIDAD_PRECIO_RE = re.compile(r"(?:€|eur(?:os)?)?\s*/\s*m\s*[2²]|€|m[2²]", re.IGNORECASE)
 
-        # Coma decimal → punto
-        cleaned = cleaned.replace(",", ".")
+# Primer número de la cadena, con signo opcional (Idealista escribe
+# "- 0,5 %", con espacio entre signo y cifra).
+#   1) miles con punto y decimal opcional con coma: 1.234 / 1.234,5
+#   2) entero o decimal con coma o punto:            15 / 15,6 / 15.6
+_NUMERO_RE = re.compile(
+    r"(?P<signo>[+\-−])?\s*"
+    r"(?:(?P<miles>\d{1,3}(?:\.\d{3})+(?:,\d+)?)(?![\d.])"
+    r"|(?P<simple>\d+(?:[.,]\d+)?))"
+)
 
-        try:
-            return float(cleaned)
-        except ValueError:
-            return None
+
+def _is_null_token(text: Any) -> bool:
+    if text is None:
+        return True
+    try:
+        if pd.isna(text):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return str(text).strip().lower() in _NULL_TOKENS
+
+
+def _extract_spanish_number(s: str) -> Optional[float]:
+    """Devuelve el primer número de `s` (formato español) o None."""
+    match = _NUMERO_RE.search(s)
+    if not match:
+        return None
+
+    if match.group("miles"):
+        numero = match.group("miles").replace(".", "").replace(",", ".")
+    else:
+        numero = match.group("simple").replace(",", ".")
+
+    valor = float(numero)
+    if match.group("signo") in ("-", "−"):
+        valor = -valor
+    return valor
