@@ -1,6 +1,36 @@
+# Pliega tildes, diéresis y eñes a ASCII sin depender de la plataforma.
+#
+# Antes se usaba iconv(x, from = "", to = "ASCII//TRANSLIT"), cuyo resultado
+# depende de la implementación de iconv y del locale:
+#   glibc + UTF-8          -> "Almeria"
+#   macOS (libiconv)       -> "Almer'ia"  (tras limpiar: "almer ia", no casa)
+#   locale C / POSIX       -> NA
+# Con eso las provincias con tilde no casaban con su CCAA y la media
+# autonómica de precio_venta se calculaba con menos provincias según dónde se
+# ejecutara el pipeline. stringi trae su propio ICU, así que "Latin-ASCII" da
+# lo mismo en Linux, macOS y Windows y en cualquier locale.
+ced_ascii_fold <- function(x) {
+  value <- as.character(x)
+
+  # Normaliza la codificación antes de transliterar. Los .R y los RDS del
+  # proyecto están en UTF-8, pero R puede dejar esas cadenas sin marcar
+  # ("unknown"), p. ej. al hacer source() en un locale no UTF-8.
+  latin1 <- !is.na(value) & Encoding(value) == "latin1"
+  value[latin1] <- enc2utf8(value[latin1])
+  unknown <- !is.na(value) & Encoding(value) == "unknown"
+  valid_utf8 <- stringi::stri_enc_isutf8(value)
+  Encoding(value[unknown & valid_utf8]) <- "UTF-8"
+  # Bytes sin marcar que no son UTF-8 válido: vienen de la codificación nativa
+  # (p. ej. CP1252 en Windows con R < 4.2).
+  native <- unknown & !valid_utf8
+  value[native] <- enc2utf8(value[native])
+
+  stringi::stri_trans_general(value, "Latin-ASCII")
+}
+
 ced_normalize_text_key <- function(x) {
   value <- trimws(as.character(x))
-  value <- iconv(value, from = "", to = "ASCII//TRANSLIT")
+  value <- ced_ascii_fold(value)
   value <- tolower(value)
   value <- gsub("^\\d{1,2}\\s*", "", value)
   value <- gsub("[^a-z0-9]+", " ", value)
@@ -128,6 +158,18 @@ ced_ccaa_lookup_table <- local({
     stringsAsFactors = FALSE
   )
   lookup$key <- ced_normalize_text_key(lookup$raw_name)
+  # Una clave NA o vacía colapsa en duplicated() y borra CCAA enteras del
+  # catálogo (con iconv en locale C quedaban 14 de 17). Mejor fallar aquí.
+  bad_keys <- is.na(lookup$key) | !nzchar(lookup$key)
+  if (any(bad_keys)) {
+    stop(
+      sprintf(
+        "ced_ccaa_dictionary: no se pudo normalizar: %s",
+        paste(lookup$raw_name[bad_keys], collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
   lookup$ccaa_code <- sub(" .*", "", lookup$mapped_value)
   lookup$ccaa <- sub("^\\d{2} ", "", lookup$mapped_value)
   lookup <- lookup[!duplicated(lookup$key), c("key", "raw_name", "ccaa_code", "ccaa")]

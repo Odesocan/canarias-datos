@@ -1,0 +1,51 @@
+name: vivienda-normalize-key
+
+# Comprueba que el agregado provincia -> CCAA de precio_venta da lo mismo en
+# Linux, macOS y Windows (y con locale C en Linux). Antes dependía del iconv de
+# cada plataforma: en macOS se perdían las provincias con tilde y la media
+# autonómica salía distinta. Ver Vivienda/docs/2026-12-11_precio_venta_normalize_key.md.
+#
+# Solo lee los RDS versionados: no hace scraping ni toca la base de datos.
+
+on:
+  pull_request:
+    paths:
+      - "Vivienda/R/**"
+      - "Vivienda/1_extraccion/precio_venta_*.rds"
+      - "Vivienda/2_transformacion/precio_venta.rds"
+      - "Vivienda/tests/**"
+      - ".github/workflows/vivienda-normalize-key.yml"
+  workflow_dispatch:
+
+jobs:
+  normalize-key:
+    name: ${{ matrix.os }} ${{ matrix.locale || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            locale: C.UTF-8
+          - os: ubuntu-latest
+            locale: C
+          - os: macos-latest
+          - os: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Paquetes R
+        shell: Rscript {0}
+        run: install.packages(c("dplyr", "stringi", "tibble", "lubridate"))
+
+      - name: Prueba de normalización y agregado
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.locale }}" ]; then export LC_ALL="${{ matrix.locale }}"; fi
+          Rscript Vivienda/tests/test_normalize_key.R

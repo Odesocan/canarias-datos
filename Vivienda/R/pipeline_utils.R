@@ -223,7 +223,9 @@ parse_month_label_es <- function(x) {
 
 normalize_key <- function(x) {
   value <- trimws(as.character(x))
-  value <- iconv(value, from = "", to = "ASCII//TRANSLIT")
+  # ced_ascii_fold() (R/ccaa_dictionary.R) en vez de iconv(..., "ASCII//TRANSLIT"):
+  # iconv da resultados distintos según plataforma y locale.
+  value <- ced_ascii_fold(value)
   value <- tolower(value)
   value <- gsub("[^a-z0-9]+", " ", value)
   trimws(value)
@@ -488,11 +490,28 @@ prepare_price_locations <- function(raw) {
     )
   }
 
-  raw |>
+  located <- raw |>
     dplyr::mutate(
       provincia = normalize_provincia_name(.data$provincia),
       ccaa = province_to_ccaa(.data$provincia)
     )
+
+  # Una provincia sin CCAA desaparecía en silencio en el filtro posterior
+  # (ccaa %in% official_ccaa_levels()) y la media autonómica se hacía con menos
+  # provincias. Es lo que pasaba con las provincias con tilde según la
+  # plataforma: que falle aquí, con la lista.
+  unmatched <- sort(unique(located$provincia[is.na(located$ccaa)]))
+  if (length(unmatched) > 0) {
+    stop(
+      sprintf(
+        "Provincias sin CCAA en province_lookup_table(): %s",
+        paste(unmatched, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  located
 }
 
 prepare_price_historic <- function(raw, value_col) {

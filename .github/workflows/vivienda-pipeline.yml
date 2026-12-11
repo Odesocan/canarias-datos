@@ -22,6 +22,14 @@ jobs:
     environment: production
 
     env:
+      # Locale fijo en UTF-8. Con locale C, R deja sin marca de codificación
+      # los literales con tilde de los .R, escribe "<U+00ED>" en vez de "í" en
+      # las salidas de utils (write.csv2) y, con el antiguo iconv(..., "ASCII//TRANSLIT"),
+      # perdía las provincias con tilde al agregar precio_venta a CCAA.
+      # La normalización ya no depende del locale (ced_ascii_fold() en
+      # Vivienda/R/ccaa_dictionary.R), pero así el entorno queda explícito.
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
       # Ver el bloque 'case' del paso que ejecuta el pipeline.
       CED_INPUT_ESCRIBIR: ${{ inputs.escribir_produccion }}
       CED_CRON_ESCRIBE: ${{ vars.CED_CRON_ESCRIBE }}
