@@ -192,6 +192,21 @@ run_carga <- function(cfg) {
     filter(.data$ccaa %in% official_ccaa_levels()) |>
     mutate(periodo = as.integer(.data$periodo))
 
+  # QA: hombres/mujeres proyectados coherentes con el total (la reconciliación
+  # se hace en 3_modelado). Si falla, no se escribe ni el CSV ni Supabase.
+  assert_sex_total_coherence(
+    ced_saludmental,
+    "ced_saludmental carga",
+    rate_cols = c("t_mental", "antidep_ajustado", "hipno_ajustado", "suicidios"),
+    census_col = "censo",
+    count_cols = sex_coherence_count_cols()
+  )
+
+  # Las marcas de origen por variable son auxiliares de la QA: no forman parte
+  # del esquema publicado (CSV/XLSX/Supabase), que solo lleva `origen` global.
+  ced_saludmental <- ced_saludmental |>
+    select(-dplyr::ends_with("_origen"))
+
   assert_required_columns(
     ced_saludmental,
     c(

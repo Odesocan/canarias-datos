@@ -532,6 +532,173 @@ log_table_quality <- function(data, label, key_cols) {
   )
 }
 
+# ----------------------------------------------------------------------------
+# Coherencia sexo ↔ total
+# ----------------------------------------------------------------------------
+
+# Pasa una variable de formato largo (una fila por genero) a una fila por
+# (ccaa, periodo) con val_total / val_hombres / val_mujeres y, si se indica,
+# org_total / org_hombres / org_mujeres con su marca real/proyeccion.
+pivot_by_genero <- function(data, value_col, origen_col = NULL) {
+  generos <- c("total", "hombres", "mujeres")
+  base <- data |>
+    dplyr::filter(.data$genero %in% generos) |>
+    dplyr::transmute(
+      ccaa = .data$ccaa,
+      periodo = .data$periodo,
+      genero = .data$genero,
+      val = as.numeric(.data[[value_col]]),
+      org = if (is.null(origen_col)) NA_character_ else as.character(.data[[origen_col]])
+    )
+
+  wide <- tidyr::pivot_wider(base, names_from = "genero", values_from = c("val", "org"))
+  for (g in generos) {
+    if (!paste0("val_", g) %in% names(wide)) wide[[paste0("val_", g)]] <- NA_real_
+    if (!paste0("org_", g) %in% names(wide)) wide[[paste0("org_", g)]] <- NA_character_
+  }
+  wide
+}
+
+# QA: en toda terna (ccaa, periodo) de una variable en la que al menos un
+# valor es proyectado, hombres y mujeres deben ser coherentes con el total:
+#   - censo:  hombres + mujeres = total
+#   - tasas:  (h × pob_h + m × pob_m) / (pob_h + pob_m) = total
+#   - recuentos derivados (n_personas_tm, antidep_anual_total, ...):
+#             hombres + mujeres = total con un margen de redondeo (±1, más
+#             el redondeo del censo real del INE cuando el año no es proyectado)
+# Las ternas íntegramente reales no se exigen: vienen de la fuente (los
+# suicidios del INE, por ejemplo, usan su propia población) y no se tocan.
+# Necesita las marcas por variable `<var>_origen` que deja 3_modelado.
+# Si algo no cuadra detiene el pipeline: no se publica un CSV incoherente.
+assert_sex_total_coherence <- function(data,
+                                       label,
+                                       rate_cols,
+                                       census_col = "censo",
+                                       count_cols = character(0),
+                                       tol_rel = 1e-6,
+                                       tol_count = 1) {
+  origen_cols <- paste0(c(census_col, rate_cols), "_origen")
+  missing_origen <- setdiff(origen_cols, names(data))
+  if (length(missing_origen) > 0) {
+    stop(
+      sprintf(
+        "%s: faltan las marcas de origen por variable (%s). Vuelve a ejecutar el paso 'modelado'.",
+        label,
+        paste(missing_origen, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  pob <- data |>
+    dplyr::filter(.data$genero %in% c("total", "hombres", "mujeres")) |>
+    dplyr::select("ccaa", "periodo", "genero", pob = dplyr::all_of(census_col)) |>
+    tidyr::pivot_wider(names_from = "genero", values_from = "pob", names_prefix = "pob_")
+  for (g in c("pob_total", "pob_hombres", "pob_mujeres")) {
+    if (!g %in% names(pob)) pob[[g]] <- NA_real_
+  }
+
+  is_proj <- function(x) !is.na(x) & x == "proyeccion"
+
+  check_var <- function(value_col, origen_col, kind) {
+    w <- pivot_by_genero(data, value_col, origen_col) |>
+      dplyr::left_join(pob, by = c("ccaa", "periodo")) |>
+      dplyr::filter(is_proj(.data$org_total) | is_proj(.data$org_hombres) | is_proj(.data$org_mujeres))
+    if (nrow(w) == 0) {
+      return(list(fallos = tibble::tibble(), incompletas = 0L, n = 0L))
+    }
+
+    w$completa <- !is.na(w$val_total) & !is.na(w$val_hombres) & !is.na(w$val_mujeres) &
+      !is.na(w$pob_hombres) & !is.na(w$pob_mujeres)
+    w$suma <- if (identical(kind, "rate")) {
+      (w$val_hombres * w$pob_hombres + w$val_mujeres * w$pob_mujeres) / (w$pob_hombres + w$pob_mujeres)
+    } else {
+      w$val_hombres + w$val_mujeres
+    }
+    w$desvio <- w$suma - w$val_total
+    tolerancia <- if (identical(kind, "count")) {
+      # Los recuentos usan el censo de su propia fila. Cuando el censo del año
+      # es real, el total del INE (media trimestral redondeada) puede diferir
+      # en ±1 de hombres + mujeres; ese redondeo se traslada al recuento
+      # (≈ 40 dosis anuales por persona en antidepresivos), así que se admite
+      # además de ±tol_count. Si el censo está reconciliado, el margen es 0.
+      desfase_censo <- dplyr::coalesce(
+        abs(w$pob_total - w$pob_hombres - w$pob_mujeres) / w$pob_total,
+        0
+      )
+      tol_count + abs(w$val_total) * desfase_censo
+    } else {
+      tol_rel * pmax(abs(w$val_total), 1e-12)
+    }
+    negativo <- w$val_total < 0 | w$val_hombres < 0 | w$val_mujeres < 0
+    w$falla <- w$completa & (abs(w$desvio) > tolerancia | negativo)
+
+    list(
+      fallos = w |>
+        dplyr::filter(.data$falla) |>
+        dplyr::transmute(
+          variable = value_col,
+          ccaa = .data$ccaa,
+          periodo = .data$periodo,
+          total = .data$val_total,
+          hombres = .data$val_hombres,
+          mujeres = .data$val_mujeres,
+          suma_ponderada = .data$suma,
+          desvio = .data$desvio
+        ),
+      incompletas = sum(!w$completa),
+      n = sum(w$completa)
+    )
+  }
+
+  checks <- c(
+    list(check_var(census_col, paste0(census_col, "_origen"), "census")),
+    purrr::map(rate_cols, function(v) check_var(v, paste0(v, "_origen"), "rate")),
+    purrr::imap(count_cols, function(base_var, count_col) {
+      check_var(count_col, paste0(base_var, "_origen"), "count")
+    })
+  )
+  names(checks) <- c(census_col, rate_cols, names(count_cols))
+
+  incompletas <- vapply(checks, function(x) as.integer(x$incompletas), integer(1))
+  if (any(incompletas > 0)) {
+    log_event(
+      "WARN",
+      sprintf(
+        "%s: ternas proyectadas sin total, hombres, mujeres o censo (no comprobables) -> %s",
+        label,
+        paste(sprintf("%s=%s", names(incompletas)[incompletas > 0], incompletas[incompletas > 0]), collapse = " | ")
+      )
+    )
+  }
+
+  fallos <- dplyr::bind_rows(purrr::map(checks, "fallos"))
+  if (nrow(fallos) > 0) {
+    print(utils::head(as.data.frame(fallos), 20))
+    stop(
+      sprintf(
+        "%s: %s ternas proyectadas en las que hombres/mujeres no cuadran con el total (variables: %s).",
+        label,
+        nrow(fallos),
+        paste(unique(fallos$variable), collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  n_checked <- vapply(checks, function(x) as.integer(x$n), integer(1))
+  log_event(
+    "OK",
+    sprintf(
+      "%s: coherencia sexo-total en filas proyectadas -> %s",
+      label,
+      paste(sprintf("%s=%s ternas", names(n_checked), n_checked), collapse = " | ")
+    )
+  )
+
+  invisible(TRUE)
+}
+
 required_rds_paths <- function(dir_path, names) {
   file.path(dir_path, paste0(names, ".rds"))
 }

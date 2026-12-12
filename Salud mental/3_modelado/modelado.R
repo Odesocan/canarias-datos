@@ -435,6 +435,227 @@ project_series <- function(df, value_col, target_year, algorithm, min_points = 5
 }
 
 # ----------------------------------------------------------------------------
+# Reconciliación por sexo de las proyecciones
+# ----------------------------------------------------------------------------
+#
+# Problema. Cada serie (ccaa × genero) se proyecta por separado, de modo que
+# hombres y mujeres proyectados no tienen por qué agregarse al total
+# proyectado. En los años oficiales sí cuadran por construcción
+# (2_transformacion): el total de t_mental es la media ponderada por censo de
+# hombres y mujeres, y la DHD por sexo se imputa a partir del total. Sin este
+# paso, en Canarias 2026 hombres + mujeres quedaba un 4 % por debajo del total
+# en antidep_anual_total y un 7 % por encima en hipno_anual_total.
+#
+# Coherencia exigida, en "masa" = valor × población:
+#   - censo:   pob_total = pob_h + pob_m
+#   - tasas:   total × (pob_h + pob_m) = h × pob_h + m × pob_m
+#              (t_mental, antidep_ajustado, hipno_ajustado, suicidios)
+#
+# Regla por terna (ccaa, periodo, variable), sin tocar nunca un dato real:
+#   1. Las tres cifras reales           -> no se modifica nada.
+#   2. Total proyectado y ambos sexos   -> agregación (bottom-up): el total se
+#      reales                              recalcula a partir de los sexos.
+#   3. Resto de casos (total real o     -> reparto (top-down): se conserva el
+#      proyectado con algún sexo           total y se reparte su masa entre los
+#      proyectado)                         sexos proyectados.
+#        - Ambos sexos proyectados: se reparte según la cuota de cada sexo.
+#            · censo, t_mental, suicidios: cuota proyectada,
+#              h × pob_h / (h × pob_h + m × pob_m) (equivale a reescalar h y m
+#              por el mismo factor, así que la razón m/h y la brecha_rel que
+#              resultaba de la proyección se conservan).
+#            · antidep_ajustado, hipno_ajustado: la DHD por sexo no se observa
+#              nunca; en los años oficiales se imputa con la razón de la
+#              prevalencia, razon = t_mental_m / t_mental_h
+#              (impute_gender_with_ratio, 2_transformacion). Se aplica la misma
+#              fórmula con la t_mental ya reconciliada del año:
+#                h = total × (pob_h + pob_m) / (pob_h + razon × pob_m),
+#                m = razon × h
+#              Así el método es idéntico en años oficiales y proyectados y se
+#              evita arrastrar series por sexo planas (paseo aleatorio en
+#              ARIMA) que solo son proyecciones de una imputación. Si no hay
+#              razón para ese año, se usa la cuota proyectada.
+#        - Un solo sexo proyectado: absorbe la diferencia total − sexo real.
+#
+# Orden: censo primero (es el peso de todo lo demás), después t_mental y
+# suicidios, y por último los fármacos, que usan la razón de t_mental ya
+# reconciliada. Las variables derivadas (n_personas_tm, antidep_anual_total,
+# hipno_anual_total, n_suicidios, brecha_rel) se recalculan después, en
+# run_modelado(), sobre los valores reconciliados.
+# ----------------------------------------------------------------------------
+
+is_real_origen <- function(x) !is.na(x) & x == "real"
+
+# Núcleo del reparto, en masas. share_h_override permite imponer la cuota de
+# hombres (p. ej. la derivada de la razón de t_mental) donde no sea NA.
+reconcile_masses <- function(m_total, m_hombres, m_mujeres,
+                             real_total, real_hombres, real_mujeres,
+                             share_h_override = NULL) {
+  completa <- !is.na(m_total) & !is.na(m_hombres) & !is.na(m_mujeres)
+  todo_real <- real_total & real_hombres & real_mujeres
+  agregar <- completa & !todo_real & !real_total & real_hombres & real_mujeres
+  repartir <- completa & !todo_real & !agregar
+  ambos_proy <- repartir & !real_hombres & !real_mujeres
+  solo_h_proy <- repartir & !real_hombres & real_mujeres
+  solo_m_proy <- repartir & real_hombres & !real_mujeres
+
+  suma_sexos <- m_hombres + m_mujeres
+  share_h <- dplyr::if_else(!is.na(suma_sexos) & suma_sexos > 0, m_hombres / suma_sexos, NA_real_)
+  if (!is.null(share_h_override)) {
+    share_h <- dplyr::coalesce(share_h_override, share_h)
+  }
+
+  list(
+    total = dplyr::if_else(agregar, suma_sexos, m_total),
+    hombres = dplyr::case_when(
+      ambos_proy ~ m_total * share_h,
+      solo_h_proy ~ m_total - m_mujeres,
+      TRUE ~ m_hombres
+    ),
+    mujeres = dplyr::case_when(
+      ambos_proy ~ m_total * (1 - share_h),
+      solo_m_proy ~ m_total - m_hombres,
+      TRUE ~ m_mujeres
+    ),
+    ajustada = agregar | repartir,
+    agregar = agregar,
+    repartir = repartir
+  )
+}
+
+# Devuelve `data` con los valores de la variable sustituidos en las ternas
+# ajustadas. `nuevos` es la tabla ancha con val_total / val_hombres /
+# val_mujeres ya reconciliados.
+write_back_by_genero <- function(data, nuevos, value_col) {
+  long <- nuevos |>
+    dplyr::select("ccaa", "periodo", "val_total", "val_hombres", "val_mujeres") |>
+    tidyr::pivot_longer(
+      c("val_total", "val_hombres", "val_mujeres"),
+      names_to = "genero",
+      names_prefix = "val_",
+      values_to = ".nuevo"
+    ) |>
+    dplyr::filter(!is.na(.data$.nuevo))
+
+  data |>
+    dplyr::left_join(long, by = c("ccaa", "periodo", "genero")) |>
+    dplyr::mutate(!!value_col := dplyr::coalesce(.data$.nuevo, .data[[value_col]])) |>
+    dplyr::select(-".nuevo")
+}
+
+log_reconciliation <- function(value_col, before_rel, res) {
+  n_aj <- sum(res$ajustada, na.rm = TRUE)
+  max_dev <- suppressWarnings(max(abs(before_rel[res$ajustada]), na.rm = TRUE))
+  log_event(
+    "INFO",
+    sprintf(
+      "Reconciliación %s: %s ternas ajustadas (%s reparto top-down, %s agregación) | desvío máx. previo = %s%%",
+      value_col,
+      n_aj,
+      sum(res$repartir, na.rm = TRUE),
+      sum(res$agregar, na.rm = TRUE),
+      if (is.finite(max_dev)) format(round(100 * max_dev, 2), nsmall = 2) else "0"
+    )
+  )
+}
+
+reconcile_censo_by_sex <- function(data, value_col = "censo") {
+  w <- pivot_by_genero(data, value_col, paste0(value_col, "_origen"))
+  res <- reconcile_masses(
+    w$val_total, w$val_hombres, w$val_mujeres,
+    is_real_origen(w$org_total), is_real_origen(w$org_hombres), is_real_origen(w$org_mujeres)
+  )
+  log_reconciliation(value_col, (w$val_hombres + w$val_mujeres) / w$val_total - 1, res)
+
+  nuevos <- w |>
+    dplyr::mutate(
+      val_total = dplyr::if_else(res$ajustada, res$total, NA_real_),
+      val_hombres = dplyr::if_else(res$ajustada, res$hombres, NA_real_),
+      val_mujeres = dplyr::if_else(res$ajustada, res$mujeres, NA_real_)
+    )
+  write_back_by_genero(data, nuevos, value_col)
+}
+
+# Tasas ponderadas por población. `razon` (opcional): tabla ccaa, periodo,
+# razon = m/h con la que repartir el total, como en impute_gender_with_ratio().
+reconcile_rate_by_sex <- function(data, value_col, razon = NULL, census_col = "censo") {
+  pob <- data |>
+    dplyr::filter(.data$genero %in% c("hombres", "mujeres")) |>
+    dplyr::select("ccaa", "periodo", "genero", pob = dplyr::all_of(census_col)) |>
+    tidyr::pivot_wider(names_from = "genero", values_from = "pob", names_prefix = "pob_")
+
+  w <- pivot_by_genero(data, value_col, paste0(value_col, "_origen")) |>
+    dplyr::left_join(pob, by = c("ccaa", "periodo"))
+  if (!is.null(razon)) {
+    w <- dplyr::left_join(w, razon, by = c("ccaa", "periodo"))
+  }
+
+  pob_total <- w$pob_hombres + w$pob_mujeres
+  m_total <- w$val_total * pob_total
+  m_hombres <- w$val_hombres * w$pob_hombres
+  m_mujeres <- w$val_mujeres * w$pob_mujeres
+
+  share_h_override <- NULL
+  if (!is.null(razon)) {
+    share_h_override <- dplyr::if_else(
+      !is.na(w$razon) & w$razon > 0,
+      w$pob_hombres / (w$pob_hombres + w$razon * w$pob_mujeres),
+      NA_real_
+    )
+  }
+
+  res <- reconcile_masses(
+    m_total, m_hombres, m_mujeres,
+    is_real_origen(w$org_total), is_real_origen(w$org_hombres), is_real_origen(w$org_mujeres),
+    share_h_override = share_h_override
+  )
+  log_reconciliation(value_col, (m_hombres + m_mujeres) / m_total - 1, res)
+
+  nuevos <- w |>
+    dplyr::mutate(
+      val_total = dplyr::if_else(res$ajustada, res$total / pob_total, NA_real_),
+      val_hombres = dplyr::if_else(res$ajustada, res$hombres / .data$pob_hombres, NA_real_),
+      val_mujeres = dplyr::if_else(res$ajustada, res$mujeres / .data$pob_mujeres, NA_real_)
+    )
+  write_back_by_genero(data, nuevos, value_col)
+}
+
+razon_t_mental <- function(data) {
+  data |>
+    dplyr::filter(.data$genero %in% c("hombres", "mujeres")) |>
+    dplyr::select("ccaa", "periodo", "genero", "t_mental") |>
+    tidyr::pivot_wider(names_from = "genero", values_from = "t_mental") |>
+    dplyr::transmute(
+      ccaa = .data$ccaa,
+      periodo = .data$periodo,
+      razon = dplyr::if_else(
+        !is.na(.data$hombres) & .data$hombres > 0 & !is.na(.data$mujeres),
+        .data$mujeres / .data$hombres,
+        NA_real_
+      )
+    )
+}
+
+reconcile_sex_projections <- function(data) {
+  data <- reconcile_censo_by_sex(data, "censo")
+  data <- reconcile_rate_by_sex(data, "t_mental")
+  data <- reconcile_rate_by_sex(data, "suicidios")
+  razon <- razon_t_mental(data)
+  data <- reconcile_rate_by_sex(data, "antidep_ajustado", razon = razon)
+  data <- reconcile_rate_by_sex(data, "hipno_ajustado", razon = razon)
+  data
+}
+
+# Variables de recuento derivadas y la tasa de la que salen (para la QA).
+sex_coherence_count_cols <- function() {
+  c(
+    n_personas_tm = "t_mental",
+    antidep_anual_total = "antidep_ajustado",
+    hipno_anual_total = "hipno_ajustado",
+    n_suicidios = "suicidios"
+  )
+}
+
+# ----------------------------------------------------------------------------
 # Etiquetas (variables auxiliares para tooltip)
 # ----------------------------------------------------------------------------
 
@@ -507,6 +728,11 @@ run_modelado <- function(cfg) {
     }
   )
 
+  # Reconciliación por sexo: hombres/mujeres proyectados coherentes con el
+  # total (ver sección "Reconciliación por sexo de las proyecciones"). Usa las
+  # marcas `<v>_origen` para no tocar nunca un dato real.
+  ced_modelado <- reconcile_sex_projections(ced_modelado)
+
   # `origen` global: "real" si todas las variables presentes son reales,
   # "proyeccion" si al menos una es proyectada.
   origen_cols <- paste0(primary_vars, "_origen")
@@ -522,9 +748,9 @@ run_modelado <- function(cfg) {
     }
   )
 
-  # Eliminamos las marcas por variable (auxiliares) del output final.
-  ced_modelado <- ced_modelado |>
-    dplyr::select(-dplyr::all_of(origen_present))
+  # Las marcas por variable (`<v>_origen`) se conservan en el RDS de modelado:
+  # la QA de coherencia sexo-total las necesita (aquí y en 4_carga). La carga
+  # las elimina antes de exportar el CSV/XLSX y escribir en Supabase.
 
   # Recalcular brecha_rel desde t_mental hombres/mujeres (en real + proyectado)
   brecha <- ced_modelado |>
@@ -546,6 +772,13 @@ run_modelado <- function(cfg) {
     dplyr::arrange(.data$ccaa, .data$periodo, .data$genero, .data$origen)
 
   assert_unique_keys(ced_modelado, c("ccaa", "periodo", "genero", "origen"), "ced_saludmental modelado")
+  assert_sex_total_coherence(
+    ced_modelado,
+    "ced_saludmental modelado",
+    rate_cols = c("t_mental", "antidep_ajustado", "hipno_ajustado", "suicidios"),
+    census_col = "censo",
+    count_cols = sex_coherence_count_cols()
+  )
   log_series_coverage(ced_modelado, "ced_saludmental modelado")
 
   save_named_rds(list(ced_saludmental = ced_modelado), cfg$model_dir)
