@@ -42,6 +42,31 @@ class ScraperConfig:
     # Timeout para carga de página (segundos)
     page_timeout: int = 30
 
+    # Tiempos máximos (segundos). Sin ellos, una página que se queda cargando
+    # (p. ej. una pantalla anti-bot que nunca se resuelve) cuelga el scraper
+    # hasta el timeout del job: en CI se llegaron a perder 4 horas por esto.
+    navegacion_timeout: int = 60       # una navegación (browser.get)
+    comando_timeout: int = 30          # un comando CDP (find, evaluate...)
+    comunidad_timeout: int = 420       # una comunidad completa (incluye reintentos del desafío)
+    extraccion_timeout: int = 5400     # la extracción entera (las 19 comunidades)
+    diagnostico_timeout: int = 20      # volcar captura + HTML al fallar
+
+    # Si fallan o se agotan N comunidades seguidas lo más probable es un
+    # bloqueo, no un problema puntual: se aborta en vez de gastar el tiempo
+    # restante en cada comunidad.
+    max_fallos_seguidos: int = 6
+
+    # Desafío de seguridad de Cloudflare ("Just a moment..."): Idealista lo
+    # muestra de forma intermitente (en CI, 7 de 19 comunidades en una misma
+    # ejecución) y a veces se queda en "Verification successful. Waiting for
+    # www.idealista.com to respond". Se espera `desafio_espera` s a que se
+    # resuelva y, si no, se recarga la página hasta `desafio_reintentos` veces.
+    desafio_espera: int = 25
+    desafio_reintentos: int = 2
+
+    # Rondas extra, al final, solo con las comunidades que fallaron.
+    rondas_reintento: int = 1
+
     # Reintentos por comunidad fallida
     max_retries: int = 2
 

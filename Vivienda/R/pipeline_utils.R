@@ -457,15 +457,21 @@ transform_salario_mediano <- function(raw) {
   ) |>
     dplyr::mutate(
       ccaa = normalize_ccaa_name(.data$ccaa),
+      # El INE etiquetaba el total como "Total" y, desde la edición con datos de
+      # 2024, como "Ambos sexos"; se aceptan las dos.
       genero = dplyr::recode(
         tolower(.data$genero),
         "total" = "total",
+        "ambos sexos" = "total",
         "hombres" = "hombres",
         "mujeres" = "mujeres"
       )
     ) |>
     dplyr::filter(
-      .data$variable == "50",
+      # La mediana era la variable "50" (percentil 50) y ahora viene como
+      # "Mediana". Sin aceptar ambas, la tabla se queda sin filas y el pipeline
+      # se detiene más adelante con "salario_destinado fuera de escala".
+      tolower(.data$variable) %in% c("50", "mediana"),
       .data$ccaa %in% official_ccaa_levels(),
       .data$genero %in% c("hombres", "mujeres", "total"),
       !is.na(.data$salario_mediano)
@@ -776,6 +782,12 @@ validate_raw_dataset <- function(path, spec) {
 
 raw_validation_specs <- function(current_year = as.integer(format(Sys.Date(), "%Y"))) {
   common_recent_locations <- c("Canarias", "Comunidad de Madrid", "Cataluña")
+  # El alquiler llega de un scraper que puede dejar comunidades fuera sin fallar
+  # (Cloudflare las bloquea por tandas; ejecución del 2026-12-12: Extremadura
+  # quedó sin datos, el pipeline siguió y se cargó en producción sin su alquiler
+  # ni su salario destinado). Se exigen las 17 CCAA en el último año: si falta
+  # alguna, el paso 'scraping' falla ANTES de extraer, modelar o escribir nada.
+  alquiler_recent_locations <- ced_official_ccaa_levels()
   list(
     venta_historico = list(
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_venta_m2", "fuente_url", "fetched_at"),
@@ -793,13 +805,13 @@ raw_validation_specs <- function(current_year = as.integer(format(Sys.Date(), "%
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_alquiler_m2", "fuente_url", "fetched_at"),
       min_distinct_years = 3L,
       min_recent_year = current_year - 2L,
-      recent_locations = common_recent_locations
+      recent_locations = alquiler_recent_locations
     ),
     alquiler_mensual = list(
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_alquiler_m2", "fuente_url", "fetched_at"),
       min_distinct_years = 2L,
       min_recent_year = current_year - 1L,
-      recent_locations = common_recent_locations
+      recent_locations = alquiler_recent_locations
     )
   )
 }

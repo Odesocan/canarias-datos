@@ -5,17 +5,56 @@ Google → Idealista histórico para evitar detección de DataDome.
 """
 
 import asyncio
+import inspect
+import os
 import random
 import re
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 import nodriver as uc
 
-from config.settings import ScraperConfig
+from config.settings import RAW_DIR, ScraperConfig
 from utils.logger import setup_logger
 from utils.proxy_manager import ProxyManager
 
 logger = setup_logger("browser")
+
+
+class _TimedTab:
+    """
+    Envuelve una pestaña de nodriver para que ninguna llamada asíncrona pueda
+    quedarse esperando para siempre. El `timeout=` de `Tab.find` solo se mira
+    entre iteraciones: si la llamada CDP interna no responde, `find` no vuelve
+    nunca. Así se vio en CI (la página de Idealista ya cargada y el scraper
+    4 horas parado). Aquí cada llamada tiene un tope y, al vencer, el log dice
+    cuál era.
+    """
+
+    def __init__(self, tab, timeout: float):
+        self._tab = tab
+        self._timeout = timeout
+
+    def __getattr__(self, name):
+        attr = getattr(self._tab, name)
+        if not inspect.iscoroutinefunction(attr):
+            return attr
+
+        async def con_tope(*args, **kwargs):
+            # `find(..., timeout=N)` ya espera hasta N s por su cuenta.
+            limite = max(self._timeout, (kwargs.get("timeout") or 0) + 5)
+            try:
+                return await asyncio.wait_for(attr(*args, **kwargs), limite)
+            except asyncio.TimeoutError:
+                detalle = ", ".join(repr(a)[:60] for a in args)
+                logger.warning(
+                    f"Comando del navegador sin respuesta tras {limite:.0f}s: "
+                    f"{name}({detalle})"
+                )
+                raise
+
+        return con_tope
 
 
 # ── Comportamiento humano ─────────────────────────────────────────────────────
@@ -147,6 +186,10 @@ class BrowserManager:
         self.proxy_manager = proxy_manager
         self._browser = None
         self._page = None
+        # True si la última búsqueda terminó por timeout de navegación (no por
+        # "sin datos"): el scraper lo usa para contarlo como fallo y reiniciar
+        # el navegador, que puede haberse quedado con la pestaña colgada.
+        self.nav_timeout = False
 
     def _random_search_query(self, region: str) -> str:
         """Genera una consulta de búsqueda variada para parecer natural."""
@@ -172,6 +215,21 @@ class BrowserManager:
         if proxy_arg:
             browser_args.append(proxy_arg)
 
+        # Ruta explícita al binario (CI: la publica browser-actions/setup-chrome).
+        # Sin ella nodriver elige el primer Chrome/Chromium que encuentre en el
+        # PATH, que en un runner puede no ser el que se ha preparado.
+        chrome_path = os.environ.get("CED_CHROME_PATH") or None
+
+        # El scraper abre Chrome CON ventana (headless=False) a propósito: así
+        # se evita parte de la detección anti-bot. En un servidor sin pantalla
+        # eso exige un display virtual (xvfb-run); sin él Chrome se cierra al
+        # instante y nodriver solo informa de "Failed to connect to browser".
+        if os.name == "posix" and not os.environ.get("DISPLAY"):
+            logger.warning(
+                "DISPLAY no está definido: Chrome con ventana no podrá arrancar. "
+                "En servidores sin pantalla ejecuta el scraper con xvfb-run."
+            )
+
         last_error = None
         for attempt in range(1, max_retries + 1):
             try:
@@ -179,6 +237,7 @@ class BrowserManager:
                     headless=False,
                     lang="es-ES",
                     browser_args=browser_args,
+                    browser_executable_path=chrome_path,
                     sandbox=False,
                 )
                 logger.info(
@@ -193,8 +252,93 @@ class BrowserManager:
                 if attempt < max_retries:
                     await asyncio.sleep(2)
 
-        logger.error(f"Error al iniciar navegador tras {max_retries} intentos: {last_error}")
+        logger.error(
+            f"Error al iniciar navegador tras {max_retries} intentos "
+            f"(DISPLAY={os.environ.get('DISPLAY')!r}, "
+            f"CED_CHROME_PATH={chrome_path!r}): {last_error}"
+        )
         raise last_error
+
+    async def _goto(self, url: str):
+        """
+        Navega a `url` con un tope de tiempo. `browser.get` espera sin límite
+        a que la página termine de cargar; ante una pantalla anti-bot que nunca
+        se resuelve eso cuelga el scraper indefinidamente.
+        Lanza asyncio.TimeoutError si se supera `navegacion_timeout`.
+        """
+        tab = await asyncio.wait_for(
+            self._browser.get(url), timeout=self.config.navegacion_timeout
+        )
+        return _TimedTab(tab, self.config.comando_timeout)
+
+    async def dump_diagnostics(self, etiqueta: str) -> None:
+        """
+        Guarda captura y HTML de lo que ve el navegador, para poder saber
+        después qué página bloqueó el scraper (CAPTCHA, DataDome, consentimiento
+        de Google...). Nunca lanza ni se queda colgado: tiene su propio tope.
+        """
+        try:
+            await asyncio.wait_for(
+                self._dump_diagnostics(etiqueta),
+                timeout=self.config.diagnostico_timeout,
+            )
+        except Exception as e:  # incluye TimeoutError; no la cancelación
+            logger.warning(
+                f"No se pudo volcar el diagnóstico ({etiqueta}): "
+                f"{type(e).__name__}: {e}"
+            )
+
+    async def _dump_diagnostics(self, etiqueta: str) -> None:
+        debug_dir = Path(RAW_DIR).parent / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        base = re.sub(r"[^A-Za-z0-9_-]+", "_", etiqueta)[:60] or "diag"
+
+        # Tras una navegación colgada `self._page` sigue siendo la pestaña
+        # anterior; la pestaña principal es la que realmente está cargando.
+        tabs = []
+        for tab in (self._page, getattr(self._browser, "main_tab", None)):
+            if tab is not None and all(tab is not t for t in tabs):
+                tabs.append(tab)
+
+        for i, tab in enumerate(tabs):
+            stem = debug_dir / f"{base}_{ts}_tab{i}"
+            url = title = ""
+            try:
+                url = await tab.evaluate("window.location.href") or ""
+                title = await tab.evaluate("document.title") or ""
+            except Exception:
+                pass
+            html = ""
+            try:
+                html = await tab.get_content() or ""
+                stem.with_suffix(".html").write_text(html, encoding="utf-8")
+            except Exception as e:
+                logger.debug(f"Diagnóstico: sin HTML ({e})")
+            try:
+                await tab.save_screenshot(str(stem.with_suffix(".png")), format="png")
+            except Exception as e:
+                logger.debug(f"Diagnóstico: sin captura ({e})")
+
+            low = html.lower()
+            indicios = [
+                nombre
+                for nombre, marca in (
+                    ("DataDome", "captcha-delivery.com"),
+                    ("reCAPTCHA", "recaptcha"),
+                    ("Google 'tráfico inusual'", "unusual traffic"),
+                    ("Google 'sorry'", "/sorry/"),
+                    ("Cloudflare", "just a moment"),
+                    ("access denied", "access denied"),
+                    ("consentimiento", "consent.google"),
+                )
+                if marca in low
+            ]
+            logger.warning(
+                f"Diagnóstico [{etiqueta}] pestaña {i}: URL={url!r} "
+                f"título={title!r} html={len(html):,} chars "
+                f"indicios={indicios or 'ninguno'} -> {stem}.*"
+            )
 
     async def search_and_navigate(
         self, search_query: str, slug: str = ""
@@ -213,9 +357,10 @@ class BrowserManager:
         if not self._browser:
             raise RuntimeError("Navegador no iniciado.")
 
+        self.nav_timeout = False
         try:
             # 1. Ir a Google
-            self._page = await self._browser.get("https://www.google.com")
+            self._page = await self._goto("https://www.google.com")
             await asyncio.sleep(random.uniform(2, 3.5))
 
             # Aceptar cookies de Google
@@ -284,7 +429,7 @@ class BrowserManager:
                         f"Google no surface enlace CCAA, probando: {direct_url}"
                     )
                     try:
-                        self._page = await self._browser.get(direct_url)
+                        self._page = await self._goto(direct_url)
                         await asyncio.sleep(random.uniform(3, 5))
                         title = await self._page.evaluate("document.title") or ""
                         if "no encontrada" in title.lower() or "not found" in title.lower():
@@ -294,6 +439,16 @@ class BrowserManager:
                             continue
                         reached = True
                         break
+                    except asyncio.TimeoutError:
+                        logger.error(
+                            f"Timeout ({self.config.navegacion_timeout}s) "
+                            f"navegando a {direct_url}"
+                        )
+                        self.nav_timeout = True
+                        await self.dump_diagnostics(f"navegacion_{candidate}")
+                        # La pestaña sigue cargando: probar otro slug en ella
+                        # no tiene sentido, se abandona la comunidad.
+                        return False
                     except Exception as e:
                         logger.error(f"Error navegando a {candidate}: {e}")
                         continue
@@ -303,6 +458,13 @@ class BrowserManager:
                         f"Ningún slug candidato funcionó: {candidates}"
                     )
                     return False
+
+            # Cloudflare muestra a veces "Just a moment..." en lugar de la
+            # página: hay que superarlo antes de buscar nada en ella.
+            if not await self._superar_desafio():
+                self.nav_timeout = True
+                await self.dump_diagnostics(f"desafio_{slug or 'ccaa'}")
+                return False
 
             # Aceptar cookies Idealista
             await self._accept_cookies()
@@ -334,9 +496,80 @@ class BrowserManager:
             logger.info("Tabla de histórico cargada correctamente")
             return True
 
+        except asyncio.TimeoutError:
+            logger.error(
+                f"Timeout ({self.config.navegacion_timeout}s) en la "
+                "búsqueda/navegación"
+            )
+            self.nav_timeout = True
+            await self.dump_diagnostics("busqueda")
+            return False
         except Exception as e:
             logger.warning(f"Error en búsqueda/navegación: {e}")
             return False
+
+    async def _es_desafio(self) -> bool:
+        """
+        True si la pestaña muestra el desafío de seguridad de Cloudflare
+        ("Just a moment...") en lugar de la página de Idealista. Si ni siquiera
+        responde a `evaluate`, tampoco es la página real.
+        """
+        try:
+            titulo = (await self._page.evaluate("document.title") or "").lower()
+        except Exception:
+            return True
+        return any(
+            marca in titulo
+            for marca in (
+                "just a moment",
+                "un momento",
+                "attention required",
+                "checking your browser",
+            )
+        )
+
+    async def _superar_desafio(self) -> bool:
+        """
+        Espera a que se resuelva el desafío de Cloudflare y, si no avanza,
+        recarga la página. Devuelve True si llega la página real.
+        """
+        if not await self._es_desafio():
+            return True
+
+        try:
+            url = await self._page.evaluate("window.location.href") or ""
+        except Exception:
+            url = ""
+
+        loop = asyncio.get_running_loop()
+        recargas = self.config.desafio_reintentos
+        for intento in range(recargas + 1):
+            logger.warning(
+                "Desafío de seguridad de Cloudflare: esperando "
+                f"{self.config.desafio_espera}s (intento {intento + 1}/{recargas + 1})"
+            )
+            fin = loop.time() + self.config.desafio_espera
+            while loop.time() < fin:
+                await asyncio.sleep(2)
+                if not await self._es_desafio():
+                    logger.info("Desafío de seguridad superado")
+                    await asyncio.sleep(random.uniform(1, 2))
+                    return True
+
+            if intento == recargas or not url:
+                break
+            logger.warning("Desafío sin resolver: recargando la página")
+            try:
+                self._page = await self._goto(url)
+            except Exception as e:
+                logger.warning(f"No se pudo recargar: {type(e).__name__}: {e}")
+            await asyncio.sleep(random.uniform(3, 5))
+            if not await self._es_desafio():
+                logger.info("Desafío de seguridad superado tras recargar")
+                return True
+
+        logger.error("El desafío de seguridad de Cloudflare no se resolvió")
+        return False
 
     async def _find_idealista_link(self, slug: str = ""):
         """

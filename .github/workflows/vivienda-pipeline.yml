@@ -7,6 +7,13 @@ on:
         description: "Escribir el resultado en la Supabase de producción"
         type: boolean
         default: false
+      reutilizar_scraping_run:
+        description: >-
+          ID de una ejecución anterior de este workflow cuyo scraping de Idealista
+          se reutiliza (se salta Chrome y el scraper, unos 25 min). Vacío = hacer
+          scraping nuevo. Se rechaza si los datos tienen más de 7 días.
+        type: string
+        default: ""
   schedule:
     # GitHub Actions usa UTC: 05:00 UTC = 05:00 en Canarias en invierno y 06:00 en verano.
     # Se ejecuta el día 5 de cada mes para dar margen a la publicación mensual de Idealista.
@@ -21,9 +28,16 @@ jobs:
     # (§4.2). Sin reglas de protección configuradas, no altera la ejecución.
     environment: production
 
+    # contents para el checkout; actions para descargar el artefacto del scraping
+    # de otra ejecución (opción reutilizar_scraping_run).
+    permissions:
+      contents: read
+      actions: read
+
     env:
       # Ver el bloque 'case' del paso que ejecuta el pipeline.
       CED_INPUT_ESCRIBIR: ${{ inputs.escribir_produccion }}
+      CED_INPUT_REUTILIZAR: ${{ inputs.reutilizar_scraping_run }}
       CED_CRON_ESCRIBE: ${{ vars.CED_CRON_ESCRIBE }}
       CED_DB_HOST: ${{ secrets.SUPABASE_HOST }}
       CED_DB_PORT: ${{ secrets.SUPABASE_PORT }}
@@ -46,14 +60,143 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # www.ine.es sirve solo su certificado propio, sin el intermedio de la CA
+      # ("FNMT-RCM / AC Componentes Informáticos"). Los navegadores lo completan
+      # solos, pero libcurl en Linux no, y el paso de extracción de R moría con
+      # "SSL peer certificate or SSH remote key was not OK" al descargar las
+      # hojas del INE (ejecución del 2026-12-09). Se añade ese intermedio, que
+      # cuelga de "AC RAIZ FNMT-RCM" (ya en el almacén público): la
+      # verificación TLS se mantiene, no se desactiva.
+      #
+      # El PEM se obtuvo de la URL "CA Issuers" del propio certificado
+      # (http://www.cert.fnmt.es/certs/ACCOMP.crt) y se comprobó que la cadena
+      # valida contra las raíces de Mozilla. Se fija su huella: si el fichero
+      # cambiara, el paso falla en vez de confiar en algo distinto.
+      - name: Confiar en la CA intermedia de FNMT (www.ine.es)
+        run: |
+          CERT=.github/certs/fnmt-ac-componentes-informaticos.pem
+          ESPERADA="F0:38:42:1F:07:F2:0D:63:A2:0D:36:91:E5:A1:78:AB:84:59:EB:E5:70:C1:64:7B:76:90:55:4E:F2:38:76:AB"
+          ACTUAL=$(openssl x509 -in "${CERT}" -noout -fingerprint -sha256 | cut -d= -f2)
+          if [ "${ACTUAL}" != "${ESPERADA}" ]; then
+            echo "::error::La huella de ${CERT} (${ACTUAL}) no es la esperada (${ESPERADA})."
+            exit 1
+          fi
+          sudo cp "${CERT}" /usr/local/share/ca-certificates/fnmt-ac-componentes-informaticos.crt
+          sudo update-ca-certificates
+
+          # Comprobación temprana: si la cadena no valida, se falla aquí, en
+          # segundos, y no tras media hora de scraping. El código HTTP da igual
+          # (el INE a veces responde 503); importa el resultado de la
+          # verificación TLS, y que haya habido conexión (código distinto de 000).
+          RESULTADO=$(curl -sS -o /dev/null --max-time 30 -w '%{ssl_verify_result} %{http_code}' https://www.ine.es/ || true)
+          echo "www.ine.es -> verificación TLS / HTTP: ${RESULTADO}"
+          VERIFICACION="${RESULTADO%% *}"
+          HTTP="${RESULTADO##* }"
+          if [ "${VERIFICACION}" != "0" ] || [ "${HTTP}" = "000" ]; then
+            echo "::error::No se pudo verificar el certificado de www.ine.es (resultado: ${RESULTADO})."
+            exit 1
+          fi
+
+      # Reutilizar el scraping de una ejecución anterior (p. ej. cargar a
+      # producción justo después de una verificación) en vez de repetir los ~25
+      # minutos de Chrome + Idealista. Solo se toman los dos CSV normalizados
+      # (fuentes/raw/idealista/), y solo si:
+      #   - la ejecución origen es de ESTE mismo workflow;
+      #   - el artefacto existe y no ha caducado;
+      #   - los datos son de una extracción real y reciente: el artefacto sube
+      #     también los CSV versionados en el repo cuando el scraper falla, y
+      #     esos llevan fechas de abril. Se mira el 'fetched_at' más reciente y
+      #     se exige que no tenga más de 7 días (si no, se aborta en vez de
+      #     publicar datos viejos como si fueran nuevos).
+      # Una ejecución que reutiliza no vuelve a subir el artefacto del scraping,
+      # así no se pueden encadenar reutilizaciones saltándose el límite de 7 días.
+      - name: Reutilizar scraping de una ejecución anterior
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID="${CED_INPUT_REUTILIZAR:-}"
+          if [ -z "${ID}" ]; then
+            echo "usar=false" >> "${GITHUB_OUTPUT}"
+            echo "Sin reutilización: se hará scraping nuevo."
+            exit 0
+          fi
+          if ! [[ "${ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::reutilizar_scraping_run debe ser el ID numérico de una ejecución (recibido: '${ID}')."
+            exit 1
+          fi
+
+          ESTE_WORKFLOW=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .workflow_id)
+          ORIGEN=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${ID}" --jq '[.workflow_id,.created_at,.head_sha]|@tsv')
+          ORIGEN_WORKFLOW=$(echo "${ORIGEN}" | cut -f1)
+          if [ "${ORIGEN_WORKFLOW}" != "${ESTE_WORKFLOW}" ]; then
+            echo "::error::La ejecución ${ID} no es de este workflow (Vivienda Pipeline)."
+            exit 1
+          fi
+          echo "Ejecución origen ${ID}: creada $(echo "${ORIGEN}" | cut -f2) · commit $(echo "${ORIGEN}" | cut -f3)"
+
+          DESTINO="${RUNNER_TEMP}/scraping-reutilizado"
+          rm -rf "${DESTINO}"
+          if ! gh run download "${ID}" --repo "${GITHUB_REPOSITORY}" -n vivienda-idealista-raw -D "${DESTINO}"; then
+            echo "::error::La ejecución ${ID} no tiene el artefacto vivienda-idealista-raw (no llegó a hacer scraping o ha caducado)."
+            exit 1
+          fi
+
+          RAW="Vivienda/fuentes/raw/idealista"
+          for f in alquiler_historico.csv alquiler_mensual.csv; do
+            if [ ! -s "${DESTINO}/raw/idealista/${f}" ]; then
+              echo "::error::El artefacto de la ejecución ${ID} no contiene ${f}."
+              exit 1
+            fi
+          done
+
+          # fetched_at es la última columna (ISO-8601 con zona, entre comillas).
+          ULTIMA=$(awk -F, 'NR>1 {gsub(/"/, "", $NF); print $NF}' "${DESTINO}/raw/idealista/alquiler_mensual.csv" | sort | tail -n 1)
+          if [ -z "${ULTIMA}" ]; then
+            echo "::error::No se pudo leer fetched_at de alquiler_mensual.csv."
+            exit 1
+          fi
+          EDAD_DIAS=$(( ( $(date +%s) - $(date -d "${ULTIMA}" +%s) ) / 86400 ))
+          echo "Extracción más reciente del scraping: ${ULTIMA} (hace ${EDAD_DIAS} días)"
+          if [ "${EDAD_DIAS}" -gt 7 ]; then
+            echo "::error::El scraping de la ejecución ${ID} es de hace ${EDAD_DIAS} días (máximo 7). Haz un scraping nuevo."
+            exit 1
+          fi
+
+          mkdir -p "${RAW}"
+          cp "${DESTINO}/raw/idealista/alquiler_historico.csv" "${DESTINO}/raw/idealista/alquiler_mensual.csv" "${RAW}/"
+          echo "usar=true" >> "${GITHUB_OUTPUT}"
+          echo "::notice title=Vivienda: scraping reutilizado::Datos de Idealista de la ejecución ${ID} (extraídos ${ULTIMA}); no se ha ejecutado el scraper."
+
       - name: Setup Python
+        if: steps.reuse.outputs.usar != 'true'
         uses: ./.github/actions/setup-python-pipeline
         with:
           python-version: "3.12"
           requirements: "Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt"
 
+      # El scraper abre Chrome con ventana (headless=False, ver extract/browser.py)
+      # y un runner no tiene pantalla: sin un display virtual Chrome se cierra al
+      # arrancar y nodriver solo dice "Failed to connect to browser" (cron del
+      # 2026-11-05 y 2026-12-05). Se instala xvfb y el paso de ejecución usa
+      # xvfb-run.
+      - name: Setup Xvfb
+        if: steps.reuse.outputs.usar != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+
+      # 'stable' en lugar de 'latest': 'latest' instalaba un snapshot de
+      # desarrollo de Chromium que cambiaba cada mes (153 -> 161 entre agosto y
+      # diciembre). install-dependencies trae las librerías del sistema que
+      # Chrome necesita.
       - name: Setup Chrome
+        id: setup-chrome
+        if: steps.reuse.outputs.usar != 'true'
         uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+          install-dependencies: true
 
       - name: Setup R
         uses: ./.github/actions/setup-r-pipeline
@@ -61,6 +204,8 @@ jobs:
           extra-packages: "forecast ineapir janitor prophet ranger xgboost"
 
       - name: Run Vivienda pipeline
+        env:
+          CED_REUSAR_SCRAPING: ${{ steps.reuse.outputs.usar }}
         run: |
           # La carga a producción es una DECISIÓN EXPLÍCITA, nunca un efecto
           # colateral de que existan credenciales. Antes bastaba con que los
@@ -86,37 +231,59 @@ jobs:
           fi
           echo "Evento: ${GITHUB_EVENT_NAME} · carga a producción: ${WITH_DB}"
 
-          # El scraper de Idealista NO lo lanza este paso: lo lanza R, con
-          # system2(CED_PYTHON_BIN, main.py) desde Vivienda/00_maestro.R:152.
-          # Hasta ahora CED_PYTHON_BIN era el literal "python3", que el proceso
-          # hijo resuelve por PATH. En el cron del 2026-09-05 (run 33956157659)
-          # el paso "Setup Python" instaló bien 'nodriver' (Successfully
-          # installed nodriver-0.50.3 en /opt/hostedtoolcache/Python/3.12.14) y
-          # aun así el scraper murió al arrancar con:
-          #   ModuleNotFoundError: No module named 'nodriver'
-          # es decir, el intérprete que acabó ejecutando main.py no era aquel en
-          # el que pip instaló requirements.txt. Se ancla el intérprete al que
-          # preparó actions/setup-python, que es por definición el correcto, en
-          # vez de dejarlo a la resolución por PATH dentro del hijo de R.
-          if [ -n "${pythonLocation:-}" ] && [ -x "${pythonLocation}/bin/python3" ]; then
-            CED_PYTHON_BIN="${pythonLocation}/bin/python3"
+          # R descarga las hojas del INE con libcurl: se le indica el almacén del
+          # sistema, que ya incluye el intermedio de FNMT (paso anterior).
+          export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+
+          if [ "${CED_REUSAR_SCRAPING:-false}" = "true" ]; then
+            # Scraping reutilizado (paso "Reutilizar scraping..."): no hay
+            # Python, Chrome ni Xvfb. El paso 'scraping' de R solo comprueba que
+            # los CSV de fuentes/raw/idealista existan y sean coherentes.
+            echo "Scraping reutilizado: no se lanza el scraper."
+            Rscript "Vivienda/00_maestro.R" --steps=scraping,extraccion,transformacion,modelado,carga --run-scraping=false --with-db="${WITH_DB}"
+          else
+            # El scraper de Idealista NO lo lanza este paso: lo lanza R, con
+            # system2(CED_PYTHON_BIN, main.py) desde Vivienda/00_maestro.R:152.
+            # Hasta ahora CED_PYTHON_BIN era el literal "python3", que el proceso
+            # hijo resuelve por PATH. En el cron del 2026-09-05 (run 33956157659)
+            # el paso "Setup Python" instaló bien 'nodriver' (Successfully
+            # installed nodriver-0.50.3 en /opt/hostedtoolcache/Python/3.12.14) y
+            # aun así el scraper murió al arrancar con:
+            #   ModuleNotFoundError: No module named 'nodriver'
+            # es decir, el intérprete que acabó ejecutando main.py no era aquel en
+            # el que pip instaló requirements.txt. Se ancla el intérprete al que
+            # preparó actions/setup-python, que es por definición el correcto, en
+            # vez de dejarlo a la resolución por PATH dentro del hijo de R.
+            if [ -n "${pythonLocation:-}" ] && [ -x "${pythonLocation}/bin/python3" ]; then
+              CED_PYTHON_BIN="${pythonLocation}/bin/python3"
+            fi
+            export CED_PYTHON_BIN
+            echo "Intérprete del scraper: ${CED_PYTHON_BIN}"
+
+            # Preflight: 'nodriver' hace de canario del intérprete. Si el que va a
+            # ejecutar main.py no puede importarlo, tampoco tendrá el resto de
+            # requirements.txt, así que se falla aquí — en segundos y con un
+            # mensaje que dice qué binario es — en vez de a mitad del pipeline.
+            if ! "${CED_PYTHON_BIN}" -c "import nodriver" 2>/dev/null; then
+              echo "::error::${CED_PYTHON_BIN} no puede importar 'nodriver'. Es el intérprete con el que R lanzará el scraper, y no es aquel en el que se instaló Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt."
+              exit 1
+            fi
+
+            # Ruta exacta del Chrome preparado por setup-chrome (la lee browser.py).
+            export CED_CHROME_PATH="${{ steps.setup-chrome.outputs.chrome-path }}"
+            echo "Chrome del scraper: ${CED_CHROME_PATH}"
+            "${CED_CHROME_PATH}" --version
+
+            # Display virtual: ver el paso "Setup Xvfb".
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" \
+              Rscript "Vivienda/00_maestro.R" --steps=scraping,extraccion,transformacion,modelado,carga --run-scraping=true --with-db="${WITH_DB}"
           fi
-          export CED_PYTHON_BIN
-          echo "Intérprete del scraper: ${CED_PYTHON_BIN}"
 
-          # Preflight: 'nodriver' hace de canario del intérprete. Si el que va a
-          # ejecutar main.py no puede importarlo, tampoco tendrá el resto de
-          # requirements.txt, así que se falla aquí — en segundos y con un
-          # mensaje que dice qué binario es — en vez de a mitad del pipeline.
-          if ! "${CED_PYTHON_BIN}" -c "import nodriver" 2>/dev/null; then
-            echo "::error::${CED_PYTHON_BIN} no puede importar 'nodriver'. Es el intérprete con el que R lanzará el scraper, y no es aquel en el que se instaló Vivienda/fuentes/scrapings/alquiler_historico_ccaa/requirements.txt."
-            exit 1
-          fi
-
-          Rscript "Vivienda/00_maestro.R" --steps=scraping,extraccion,transformacion,modelado,carga --run-scraping=true --with-db="${WITH_DB}"
-
+      # Una ejecución que reutiliza el scraping no lo vuelve a subir: ese
+      # artefacto lleva las fechas de extracción reales y de él depende el límite
+      # de 7 días del paso "Reutilizar scraping...".
       - name: Upload raw Idealista data
-        if: always()
+        if: always() && steps.reuse.outputs.usar != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: vivienda-idealista-raw
@@ -125,6 +292,7 @@ jobs:
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/processed/*.csv
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/raw/*.json
             Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/logs/*.log
+            Vivienda/fuentes/scrapings/alquiler_historico_ccaa/data/debug/*
           if-no-files-found: ignore
 
       - name: Upload Vivienda outputs

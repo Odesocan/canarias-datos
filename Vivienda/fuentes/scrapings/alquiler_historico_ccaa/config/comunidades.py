@@ -69,8 +69,10 @@ COMUNIDADES_AUTONOMAS: List[Dict] = [
        aliases=["Castilla y Leon", "CyL"]),
     _c("Cataluña",             "cataluna",            "09", 7_898_000,
        aliases=["Catalunya", "Catalonia", "Cataluna"]),
-    _c("Comunidad Valenciana", "comunidad-valenciana","10", 5_057_000,
-       aliases=["Valencia", "País Valenciano", "Pais Valenciano"]),
+    # Idealista usa "comunitat-valenciana" (con t), no "comunidad-valenciana":
+    # con ese slug daba 404 y la comunidad se quedaba sin datos.
+    _c("Comunidad Valenciana", "comunitat-valenciana","10", 5_057_000,
+       aliases=["Comunitat Valenciana", "Valencia", "País Valenciano", "Pais Valenciano"]),
     _c("Extremadura",          "extremadura",         "11", 1_056_000),
     _c("Galicia",              "galicia",             "12", 2_695_000),
     _c("La Rioja",             "la-rioja",            "26",   322_000,

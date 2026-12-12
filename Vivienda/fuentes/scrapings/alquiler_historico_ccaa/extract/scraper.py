@@ -28,6 +28,28 @@ from utils.proxy_manager import ProxyManager
 logger = setup_logger("scraper")
 
 
+def _donde_esta_parada(tarea: "asyncio.Task") -> str:
+    """
+    Cadena de `await` pendientes de una tarea (de fuera adentro), para saber en
+    qué línea concreta se ha quedado colgada antes de cancelarla.
+    """
+    marcos = []
+    coro = tarea.get_coro()
+    while coro is not None:
+        marco = (
+            getattr(coro, "cr_frame", None)
+            or getattr(coro, "gi_frame", None)
+            or getattr(coro, "ag_frame", None)
+        )
+        if marco is not None:
+            marcos.append(
+                f"{Path(marco.f_code.co_filename).name}:{marco.f_lineno} "
+                f"{marco.f_code.co_name}"
+            )
+        coro = getattr(coro, "cr_await", None) or getattr(coro, "gi_yieldfrom", None)
+    return " -> ".join(marcos) or "desconocido"
+
+
 class HistoricoScraper:
     """
     Scraper de histórico de precios de alquiler de Idealista.
@@ -67,7 +89,21 @@ class HistoricoScraper:
         municipios: Optional[List[Dict]] = None,
     ) -> List[Dict[str, Any]]:
         """Ejecuta la extracción completa (punto de entrada síncrono)."""
-        return asyncio.run(self._run_async(municipios))
+        # Tope duro por encima del blando (`extraccion_timeout`, que se revisa
+        # entre comunidades): cubre pausas largas del rate limiter o un await
+        # que no vuelva. Se devuelve lo extraído hasta ese momento.
+        limite = self.config.extraccion_timeout + 120
+        try:
+            return asyncio.run(
+                asyncio.wait_for(self._run_async(municipios), timeout=limite)
+            )
+        except asyncio.TimeoutError:
+            logger.error(
+                f"Extracción abortada: superó el tope duro de {limite}s. "
+                f"Se conservan {len(self._all_records)} registros."
+            )
+            self._save_consolidated()
+            return self._all_records
 
     async def _run_async(
         self,
@@ -95,9 +131,15 @@ class HistoricoScraper:
         ]
 
         global_idx = 0
+        loop = asyncio.get_running_loop()
+        limite_total = loop.time() + self.config.extraccion_timeout
+        fallos_seguidos = 0
+        abortada = False
 
         try:
             for batch_num, batch in enumerate(batches, 1):
+                if abortada:
+                    break
                 logger.info(
                     f"=== Sesión {batch_num}/{len(batches)} "
                     f"({len(batch)} comunidades) ==="
@@ -116,6 +158,14 @@ class HistoricoScraper:
 
                 try:
                     for ccaa in batch:
+                        if loop.time() > limite_total:
+                            logger.error(
+                                f"Se agotó el tiempo total de extracción "
+                                f"({self.config.extraccion_timeout}s): se "
+                                "abandonan las comunidades pendientes."
+                            )
+                            abortada = True
+                            break
                         global_idx += 1
                         logger.info(
                             f"[{global_idx}/{total}] Procesando: "
@@ -126,7 +176,26 @@ class HistoricoScraper:
                         if ccaa != batch[0]:
                             self.rate_limiter.wait_between_municipios()
 
-                        records = await self._scrape_comunidad(ccaa)
+                        records = await self._scrape_con_tope(ccaa)
+
+                        if records is None:
+                            fallos_seguidos += 1
+                        else:
+                            fallos_seguidos = 0
+
+                        if (
+                            records is None
+                            and fallos_seguidos >= self.config.max_fallos_seguidos
+                        ):
+                            logger.error(
+                                f"{fallos_seguidos} comunidades seguidas sin "
+                                "respuesta: bloqueo persistente (desafío de "
+                                "Cloudflare, CAPTCHA o IP bloqueada). Se aborta "
+                                "la extracción en lugar de agotar el tiempo."
+                            )
+                            self._failed.append(ccaa["nombre"])
+                            abortada = True
+                            break
 
                         if records is None:
                             # Error de conexión — reiniciar navegador
@@ -170,6 +239,15 @@ class HistoricoScraper:
         except Exception as e:
             logger.error(f"Error fatal en extracción: {e}", exc_info=True)
 
+        # Segunda ronda: el desafío de Cloudflare es intermitente, así que lo
+        # normal es que una comunidad que falló pase en un segundo intento.
+        for _ in range(self.config.rondas_reintento):
+            pendientes = [c for c in comunidades if c["nombre"] in self._failed]
+            if abortada or not pendientes or loop.time() > limite_total:
+                break
+            await self._reintentar(pendientes, limite_total)
+        self._failed = list(dict.fromkeys(self._failed))
+
         # Guardar dataset consolidado
         self._save_consolidated()
 
@@ -180,6 +258,82 @@ class HistoricoScraper:
         )
 
         return self._all_records
+
+    async def _scrape_con_tope(
+        self, ccaa: Dict
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        `_scrape_comunidad` con un tope de tiempo. Si se agota, registra en qué
+        línea estaba parada, vuelca captura + HTML y devuelve None (que el
+        bucle trata como fallo y reinicia el navegador).
+        """
+        tarea = asyncio.ensure_future(self._scrape_comunidad(ccaa))
+        hechas, _ = await asyncio.wait(
+            {tarea}, timeout=self.config.comunidad_timeout
+        )
+        if tarea in hechas:
+            return tarea.result()
+
+        logger.error(
+            f"  Timeout ({self.config.comunidad_timeout}s) en "
+            f"{ccaa['nombre']}: parada en {_donde_esta_parada(tarea)}"
+        )
+        tarea.cancel()
+        await asyncio.wait({tarea}, timeout=10)
+        await self.browser.dump_diagnostics(f"comunidad_{ccaa['slug_idealista']}")
+        return None
+
+    async def _reintentar(self, pendientes: List[Dict], limite_total: float) -> None:
+        """Segunda pasada, con un navegador nuevo, solo sobre las fallidas."""
+        loop = asyncio.get_running_loop()
+        logger.info(
+            f"=== Reintento de {len(pendientes)} comunidades fallidas: "
+            f"{', '.join(c['nombre'] for c in pendientes)} ==="
+        )
+        try:
+            self.rate_limiter.wait_between_sessions()
+            self.rate_limiter.reset_session()
+            self.browser = BrowserManager(
+                config=self.config, proxy_manager=self.proxy_manager
+            )
+            await self.browser.start()
+            try:
+                for i, ccaa in enumerate(pendientes):
+                    if loop.time() > limite_total:
+                        logger.error("Sin tiempo para seguir reintentando.")
+                        break
+                    if i:
+                        self.rate_limiter.wait_between_municipios()
+                    nombre = ccaa["nombre"]
+                    logger.info(
+                        f"[reintento {i + 1}/{len(pendientes)}] Procesando: {nombre}"
+                    )
+                    records = await self._scrape_con_tope(ccaa)
+                    if records is None:
+                        logger.warning(f"  {nombre} sigue sin responder")
+                        await self.browser.stop()
+                        await asyncio.sleep(3)
+                        self.browser = BrowserManager(
+                            config=self.config, proxy_manager=self.proxy_manager
+                        )
+                        await self.browser.start()
+                        continue
+
+                    self._failed = [n for n in self._failed if n != nombre]
+                    if records:
+                        self._all_records.extend(records)
+                        self._successful.append(nombre)
+                        self._save_raw(ccaa["slug_idealista"], records)
+                        logger.info(
+                            f"  -> {len(records)} registros extraídos de "
+                            f"{nombre} (en el reintento)"
+                        )
+                    else:
+                        logger.info(f"  -> Sin datos para {nombre}")
+            finally:
+                await self.browser.stop()
+        except Exception as e:
+            logger.error(f"Error en el reintento: {e}", exc_info=True)
 
     async def _scrape_comunidad(
         self, ccaa: Dict
@@ -200,6 +354,13 @@ class HistoricoScraper:
         try:
             # Buscar en Google y navegar al resultado
             if not await self.browser.search_and_navigate(query, slug):
+                # Timeout de navegación: la pestaña quedó cargando algo que no
+                # termina. None = fallo de conexión: el bucle lo cuenta como
+                # fallo y reinicia el navegador.
+                if self.browser.nav_timeout:
+                    logger.error(f"  Navegación sin respuesta en {nombre}")
+                    return None
+
                 # Verificar si fue un CAPTCHA
                 if await self.browser.check_captcha():
                     logger.error(
