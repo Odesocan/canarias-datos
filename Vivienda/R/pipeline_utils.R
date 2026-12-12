@@ -782,6 +782,12 @@ validate_raw_dataset <- function(path, spec) {
 
 raw_validation_specs <- function(current_year = as.integer(format(Sys.Date(), "%Y"))) {
   common_recent_locations <- c("Canarias", "Comunidad de Madrid", "Cataluña")
+  # El alquiler llega de un scraper que puede dejar comunidades fuera sin fallar
+  # (Cloudflare las bloquea por tandas; ejecución del 2026-12-12: Extremadura
+  # quedó sin datos, el pipeline siguió y se cargó en producción sin su alquiler
+  # ni su salario destinado). Se exigen las 17 CCAA en el último año: si falta
+  # alguna, el paso 'scraping' falla ANTES de extraer, modelar o escribir nada.
+  alquiler_recent_locations <- ced_official_ccaa_levels()
   list(
     venta_historico = list(
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_venta_m2", "fuente_url", "fetched_at"),
@@ -799,13 +805,13 @@ raw_validation_specs <- function(current_year = as.integer(format(Sys.Date(), "%
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_alquiler_m2", "fuente_url", "fetched_at"),
       min_distinct_years = 3L,
       min_recent_year = current_year - 2L,
-      recent_locations = common_recent_locations
+      recent_locations = alquiler_recent_locations
     ),
     alquiler_mensual = list(
       required_columns = c("ccaa", "periodo", "periodo_label", "precio_alquiler_m2", "fuente_url", "fetched_at"),
       min_distinct_years = 2L,
       min_recent_year = current_year - 1L,
-      recent_locations = common_recent_locations
+      recent_locations = alquiler_recent_locations
     )
   )
 }
