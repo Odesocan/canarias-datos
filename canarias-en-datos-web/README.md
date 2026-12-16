@@ -73,9 +73,11 @@ a Eurostat.
 
 Seis, todas leyendo de Supabase: Dependencia, Educación, Empleo, Salud mental,
 Sanidad y Vivienda. Desactivadas en el `MANIFEST`: Comunicación y Migraciones
-(fuera de alcance) y **Presupuestos**, en cuarentena mientras se resuelve la
-asignación de programas presupuestarios a conceptos. Su temática además falla al
-renderizar (`renderContext`, `core/engine.js`), pendiente de diagnóstico.
+(fuera de alcance). **Presupuestos** está retirada de la botonera (ni siquiera
+como «próximamente») mientras se resuelve la asignación de programas
+presupuestarios a conceptos; `topics/presupuestos.js` se conserva, pero además
+falla al renderizar (`renderContext`, `core/engine.js`), pendiente de
+diagnóstico. Para reactivarla, vuelve a añadir su entrada al `MANIFEST`.
 
 ## Seguridad y credenciales
 

@@ -963,11 +963,11 @@
     Object.values(SECTIONS).reduce((n, s) => n + Object.keys(s.metrics).length, 0));
   root.dataset.cedAreas = String(Object.keys(SECTIONS).length);
 
-  // Stub para secciones futuras que aparezcan grises en los tabs
-  const COMING_SOON = [
-    { id:"presupuestos", label:"Presupuestos", tagline:"Gasto social autonómico, por programas y sobre el PIB.",
-      note:"En revisión: la asignación de programas presupuestarios a conceptos está siendo depurada antes de publicar la sección." }
-  ];
+  // Stub para secciones futuras que aparezcan grises en los tabs. Vacío: la
+  // pestaña «Presupuestos · próximamente» se retiró mientras la asignación de
+  // programas a conceptos sigue en revisión. Para volver a anunciar un área,
+  // añade aquí { id, label, tagline, note }.
+  const COMING_SOON = [];
 
   // ====== Loaders ==========================================================
   function supabaseFetchAll(table, schema) {
