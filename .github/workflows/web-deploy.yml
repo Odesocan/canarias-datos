@@ -3,8 +3,9 @@ name: web-deploy
 # Publica la web del observatorio en GitHub Pages (§6).
 #
 # QUÉ SE PUBLICA. La raíz del sitio es master/canendatos_storytelling_d3.html,
-# el modelo D3 consolidado (commit 5159c6b): seis secciones activas más
-# Presupuestos desactivada, geometría NUTS-2 de Eurostat y selector de género.
+# el modelo D3 consolidado (commit 5159c6b): seis secciones activas (Presupuestos
+# retirada, sin pestaña «próximamente»), geometría NUTS-2 de Eurostat y selector
+# de género.
 # Es la fuente de la que se migraron los topics/*.js, así que es lo que debe
 # verse en Pages. El hub modular de canarias-en-datos-web/ — la migración en
 # curso — se sigue publicando en /hub/ para poder compararlos en producción.
