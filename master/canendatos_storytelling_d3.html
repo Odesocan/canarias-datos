@@ -705,8 +705,8 @@
         { h:"Población potencialmente dependiente", p:"Los indicadores marcados «% PPD» se expresan sobre la <strong>Población Potencialmente Dependiente</strong>: personas de 65 años o más y de 16 a 64 años con discapacidad reconocida. La PPD es anual y se aplica a todos los meses del año." },
         { h:"Los tres limbos",        p:"El trámite del SAAD encadena tres esperas, cada una sobre la PPD: el <strong>limbo del grado</strong> (solicitud sin dictamen), el <strong>limbo del PIA</strong> (con dictamen, pero sin Programa Individual de Atención) y el <strong>limbo de las prestaciones</strong> (con PIA, pero sin prestación efectiva). Son situaciones distintas, no tres medidas de lo mismo." },
         { h:"Perspectiva de género",  p:"El IMSERSO no publica por género y comunidad las solicitudes, las personas beneficiarias ni las esperas, así que <strong>ningún indicador de esta sección está desagregado por género</strong>. La perspectiva de género se lee en dos indicadores: el porcentaje de mujeres entre las personas cuidadoras familiares y el peso de la prestación para cuidados en el entorno familiar, un cuidado que recae sobre todo en mujeres." },
-        { h:"Modelado",               p:"Se comparan <strong>ARIMA · ETS · Random Forest · XGBoost</strong> con validación cruzada temporal y se aplica el algoritmo con menor error global para proyectar los meses siguientes al último dato publicado. La matriz de variables indica hasta qué mes llega cada serie." },
-        { h:"Origen",                 p:"Cada dato se marca como <strong>real</strong> o <strong>proyección</strong>. En los gráficos de evolución, los puntos huecos señalan proyecciones. El mapa usa las regiones NUTS-2 de Eurostat." }
+        { h:"Actualización",          p:"Mensual. El IMSERSO publica la estadística de cada mes entre seis y ocho semanas después de su cierre, y la sección la incorpora cuando sale. La matriz de variables indica hasta qué mes llega cada serie." },
+        { h:"Origen",                 p:"Todos los datos son <strong>reales</strong>: cifras registradas por el SAAD y publicadas por el IMSERSO. Los meses que aún no se han publicado <strong>no se proyectan</strong>, así que cada serie termina en el último mes disponible. El mapa usa las regiones NUTS-2 de Eurostat." }
       ],
       mapPalette: ["#fbe8e0","#f6c2ad","#f29478","#e8633e","#b8472f","#6e1f1a"],
       metrics: {
@@ -727,38 +727,38 @@
       },
       variables: {
         cobertura_pct_ppd:          { mide:"Personas beneficiarias con prestación efectiva sobre la población potencialmente dependiente.",
-                                      calculo:"Personas beneficiarias con prestación ÷ PPD del año × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Personas beneficiarias con prestación ÷ PPD del año × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         solicitudes_pct_ppd:        { mide:"Solicitudes de reconocimiento de la situación de dependencia registradas en el sistema, sobre la población potencialmente dependiente.",
-                                      calculo:"Solicitudes acumuladas a fin de mes ÷ PPD del año × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Solicitudes acumuladas a fin de mes ÷ PPD del año × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         limbo_grado_pct_ppd:        { mide:"Personas que han solicitado la valoración y todavía esperan el dictamen de grado.",
-                                      calculo:"Solicitudes pendientes de resolución de grado ÷ PPD del año × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Solicitudes pendientes de resolución de grado ÷ PPD del año × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         limbo_pia_pct_ppd:          { mide:"Personas con grado reconocido y derecho a prestación que todavía esperan la resolución de su Programa Individual de Atención.",
-                                      calculo:"Personas pendientes de resolución del PIA ÷ PPD del año × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Personas pendientes de resolución del PIA ÷ PPD del año × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         limbo_prestaciones_pct_ppd: { mide:"Personas con PIA aprobado que todavía no reciben la prestación.",
-                                      calculo:"Personas con PIA pendientes de prestación efectiva ÷ PPD del año × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Personas con PIA pendientes de prestación efectiva ÷ PPD del año × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         tiempo_espera_total_dias:   { mide:"Días que pasan de media desde la solicitud hasta la resolución de la prestación.",
-                                      calculo:"Tiempo medio publicado por comunidad. Sin dato para Ceuta y Melilla. Los meses sin publicar se proyectan.",
+                                      calculo:"Tiempo medio publicado por comunidad. Sin dato para Ceuta y Melilla.",
                                       fuente:"IMSERSO (SAAD)" },
         pct_pecef:                  { mide:"Peso de la prestación económica para cuidados en el entorno familiar sobre el total de prestaciones.",
-                                      calculo:"Prestaciones para cuidados en el entorno familiar ÷ total de prestaciones × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Prestaciones para cuidados en el entorno familiar ÷ total de prestaciones × 100.",
                                       fuente:"IMSERSO (SAAD)",
                                       sexoNota:"Cuidado que recae sobre todo en mujeres; se lee junto al % de cuidadoras." },
         pct_atencion_residencial:   { mide:"Peso de la atención residencial sobre el total de prestaciones.",
-                                      calculo:"Prestaciones de atención residencial ÷ total de prestaciones × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Prestaciones de atención residencial ÷ total de prestaciones × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         ratio_prest_x_benef:        { mide:"Número medio de prestaciones que recibe cada persona beneficiaria.",
-                                      calculo:"Ratio publicado por el IMSERSO; si falta o es anómalo, total de prestaciones ÷ personas beneficiarias. Los meses sin publicar se proyectan.",
+                                      calculo:"Ratio publicado por el IMSERSO; si falta o es anómalo, total de prestaciones ÷ personas beneficiarias.",
                                       fuente:"IMSERSO (SAAD)" },
         pct_grado3:                 { mide:"Personas con Grado III (gran dependencia) entre las que tienen derecho a prestación.",
-                                      calculo:"Dictámenes de Grado III ÷ total de personas con derecho a prestación × 100. Los meses sin publicar se proyectan.",
+                                      calculo:"Dictámenes de Grado III ÷ total de personas con derecho a prestación × 100.",
                                       fuente:"IMSERSO (SAAD)" },
         pct_mujeres_benef:          { mide:"Mujeres entre las personas cuidadoras familiares que constan en los expedientes con prestación para cuidados en el entorno familiar.",
-                                      calculo:"Mujeres ÷ (hombres + mujeres) × 100, del perfil de la persona cuidadora por comunidad. Sin dato para Ceuta y Melilla. Los meses sin publicar se proyectan.",
+                                      calculo:"Mujeres ÷ (hombres + mujeres) × 100, del perfil de la persona cuidadora por comunidad. Sin dato para Ceuta y Melilla.",
                                       fuente:"IMSERSO (SAAD, perfil de la persona cuidadora)",
                                       sexoNota:"Es en sí una medida de género, por comunidad." }
       },
@@ -1117,37 +1117,40 @@
   // como peso para la media estatal ponderada si la tabla lo trae (campo
   // `censo` = ppd para que stateMean lo aproveche).
   //
-  // Como en Empleo, cada fila se parte en una fila por origen: los indicadores
-  // con `<clave>_origen` propio van con el suyo y el resto con el `origen` de
-  // la fila. El `origen` de fila es un OR conservador: basta con que una
-  // variable de cadencia lenta (el perfil de la persona cuidadora, del que
-  // salen pct_mujeres_benef y pct_pecef) esté proyectada para que la fila
-  // entera lo esté, y entonces los limbos o la cobertura de meses ya
-  // publicados saldrían como proyección. Sin columnas `_origen` en la tabla,
-  // el resultado es el de antes: una fila por (ccaa, mes).
+  // SÓLO DATOS REALES: la sección enseña lo que el SAAD ha registrado y el
+  // IMSERSO ha publicado, sin proyecciones. Un valor se descarta si su
+  // `<clave>_origen` o, a falta de ella, el `origen` de la fila es
+  // "proyeccion". Se mira indicador a indicador porque el `origen` de fila es
+  // un OR conservador: basta con que una variable de cadencia lenta (el perfil
+  // de la persona cuidadora, del que salen pct_mujeres_benef y pct_pecef) esté
+  // proyectada para que la fila entera lo esté, y filtrar por fila perdería
+  // meses ya publicados de los limbos o la cobertura. El pipeline ya no
+  // proyecta; el filtro cubre las proyecciones que sigan en la tabla.
   function loadDependencia(cfg) {
     const metricKeys = Object.keys(cfg.metrics);
     return supabaseFetchAll("ced_dependencia_global", cfg.supabase.schema).catch(() => []).then(rows => {
-      return rows.flatMap(d => {
+      return rows.map(d => {
         const ccaa = normalizeCcaa(d.ccaa);
-        if (!ccaa) return [];
+        if (!ccaa) return null;
         const periodKey = parsePeriodKey(d.fecha ?? d.periodo, "monthly");
-        if (!periodKey) return [];
-        const censo = num(d.ppd) || null;   // PPD como peso para stateMean ponderado
-        const porOrigen = new Map();
+        if (!periodKey) return null;
+        const out = {
+          ccaa,
+          period: periodKey,
+          periodo: periodKeyToNum(periodKey, "monthly"),
+          genero: "total",
+          origen: "real",
+          censo: num(d.ppd) || null   // PPD como peso para stateMean ponderado
+        };
+        let conDato = false;
         metricKeys.forEach(k => {
           const v = num(d[k]);
-          if (v == null) return;
           const origen = d[`${k}_origen`] || d.origen || "real";
-          if (!porOrigen.has(origen)) {
-            const out = { ccaa, period: periodKey, periodo: periodKeyToNum(periodKey, "monthly"), genero: "total", origen, censo };
-            metricKeys.forEach(m => out[m] = null);
-            porOrigen.set(origen, out);
-          }
-          porOrigen.get(origen)[k] = v;
+          out[k] = v != null && origen !== "proyeccion" ? v : null;
+          if (out[k] != null) conDato = true;
         });
-        return Array.from(porOrigen.values());
-      });
+        return conDato ? out : null;
+      }).filter(Boolean);
     });
   }
 
