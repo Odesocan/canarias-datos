@@ -35,18 +35,22 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Dos trabajos, como la plantilla de Pages de GitHub: `build` monta y sube el
+# sitio y `deploy` lo publica. En un solo trabajo, deploy-pages buscaba el
+# artefacto segundos después de subirlo y la API aún no lo devolvía («No
+# artifacts named github-pages were found»): falló así seis veces el
+# 2026-12-16. Relanzar ese trabajo lo empeoraba, porque volvía a subir el
+# sitio y quedaban dos artefactos con el mismo nombre. Separados, el cambio de
+# trabajo da margen y, si la publicación falla, se relanza solo `deploy`
+# (gh run rerun <id> --failed), que reutiliza el artefacto ya subido.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v4
@@ -122,5 +126,14 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
