@@ -618,7 +618,9 @@ export async function renderTopic(rootEl, topic) {
       ["Fuente activa", sourceBadge(), "Prioridad: Supabase > fallback geo"],
       ["Cobertura", `${ccaaCount} CCAA`, periodExtent],
       ["Filas globales", d3.format(",")(state.global.length), "Tras consolidar CCAA/año"],
-      ["Proyecciones", d3.format(",")(projectedRows), "Filas con origen = proyeccion"],
+      topic.realOnly
+        ? ["Origen", "Solo datos reales", "Sin proyecciones"]
+        : ["Proyecciones", d3.format(",")(projectedRows), "Filas con origen = proyeccion"],
     ]);
   }
 
@@ -1060,9 +1062,31 @@ export async function renderTopic(rootEl, topic) {
     }
   }
 
+  // `realOnly: true` en el topic: la temática publica solo datos reales.
+  // Se descarta cada valor marcado como proyección, indicador a indicador
+  // (`<clave>_origen`, que parseRow ya rellena con el `origen` de la fila si
+  // falta), y las filas que se quedan sin ningún dato. Mirar por indicador y
+  // no por fila evita perder meses publicados cuando solo una variable lenta
+  // venía proyectada. Así, ni el selector de periodo, ni la insignia, ni la
+  // metodología llegan a ver una proyección.
+  function keepRealOnly(rows) {
+    if (!topic.realOnly) return rows;
+    const keys = Object.keys(metricMeta);
+    return rows.filter(row => {
+      keys.forEach(key => {
+        if (row[`${key}_origen`] === "proyeccion") {
+          row[key] = null;
+          row[`${key}_origen`] = null;
+        }
+      });
+      row.origen = "real";
+      return keys.some(key => row[key] !== null && row[key] !== undefined);
+    });
+  }
+
   function boot(global, gender, geojson) {
-    state.global = coalesceRows(global, ["ccaa", "periodo_key"]);
-    state.gender = includeGender ? coalesceRows(gender, ["ccaa", "periodo_key", "genero"]) : [];
+    state.global = coalesceRows(keepRealOnly(global), ["ccaa", "periodo_key"]);
+    state.gender = includeGender ? coalesceRows(keepRealOnly(gender), ["ccaa", "periodo_key", "genero"]) : [];
     state.sourceMode = "supabase";
     state.geojson = geojson;
     setupControls();

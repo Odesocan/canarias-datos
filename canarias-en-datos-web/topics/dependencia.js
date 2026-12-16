@@ -9,6 +9,9 @@
 //     constante, no una medicion. Por eso no se usa, igual que en el modelo
 //     de master/. La perspectiva de genero se lee en pct_mujeres_benef
 //     (feminizacion del cuidado) y pct_pecef.
+//   * Solo datos reales (realOnly): la seccion muestra los meses que el SAAD
+//     ha registrado y el IMSERSO ha publicado, sin proyecciones, igual que el
+//     modelo de master/. El pipeline ya no proyecta (--proyectar=false).
 
 export const TOPIC = {
   id: "dependencia",
@@ -16,6 +19,9 @@ export const TOPIC = {
   eyebrow: "Canarias en Datos · Dependencia",
   title: "Dependencia: analiza el Sistema para la Autonomía y Atención a la Dependencia",
   lead: "Elige el indicador que más te interese analizar, compara comunidades y vigila su evolución mes a mes. Si quieres saber algo más sobre los datos que estás visualizando, acude al apartado de metodología en «Cómo se construye».",
+
+  // El motor descarta cualquier valor marcado como proyección (ver keepRealOnly).
+  realOnly: true,
 
   data: {
     globalTable: "ced_dependencia_global",
@@ -158,7 +164,7 @@ export const TOPIC = {
       id: "evolution",
       type: "evolution",
       title: "Evolución",
-      sub: "Serie temporal mensual desde 2023 para el indicador seleccionado, con proyección a 12 meses marcada en discontinuo.",
+      sub: "Serie temporal mensual desde 2023 para el indicador seleccionado, hasta el último mes publicado.",
     },
     {
       id: "method",
@@ -186,8 +192,8 @@ export const TOPIC = {
       body: "El IMSERSO publica entre 6 y 8 semanas después del cierre de mes. El pipeline se ejecuta automáticamente el día 5 de cada mes vía GitHub Actions. La carga a la base de datos es atómica (staging + RENAME + reinstalación de índices únicos y RLS): el dashboard nunca lee una tabla en estado intermedio.",
     },
     {
-      title: "Proyección de 12 meses",
-      body: "Para cada uno de los 10 indicadores se compara ARIMA, ETS, Random Forest y XGBoost mediante validación cruzada temporal rolling-origin de 3 folds, seleccionando el algoritmo con menor NMAE global. Prophet se descarta por defecto al tener NMAE ~4× peor con series mensuales cortas. La proyección se renderiza en línea discontinua para diferenciarla del observado.",
+      title: "Origen de los datos",
+      body: "Todos los datos son reales: cifras registradas por el SAAD y publicadas por el IMSERSO. Los meses que aún no se han publicado no se proyectan, así que cada serie termina en el último mes disponible.",
     },
   ],
 
