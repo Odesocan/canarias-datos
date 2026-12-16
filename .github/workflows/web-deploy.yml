@@ -4,8 +4,8 @@ name: web-deploy
 #
 # QUÉ SE PUBLICA. La raíz del sitio es master/canendatos_storytelling_d3.html,
 # el modelo D3 consolidado (commit 5159c6b): seis secciones activas (Presupuestos
-# retirada, sin pestaña «próximamente»), geometría NUTS-2 de Eurostat y selector
-# de género.
+# retirada, sin pestaña «próximamente»), mapa NUTS-2 con la geometría ligera
+# de master/geo/ y selector de género.
 # Es la fuente de la que se migraron los topics/*.js, así que es lo que debe
 # verse en Pages. El hub modular de canarias-en-datos-web/ — la migración en
 # curso — se sigue publicando en /hub/ para poder compararlos en producción.
@@ -104,15 +104,19 @@ jobs:
           <body style="margin:0">
           CABECERA
           # La capa móvil va ANTES del modelo, y no es un detalle de estilo:
-          # desvía la geometría de Eurostat (18 MB sin comprimir) a la copia
-          # local de master/geo/, y ese desvío tiene que estar puesto antes de
-          # que el modelo lance su fetch, que ocurre nada más ejecutarse.
+          # marca <html data-cedm> antes del primer pintado, y de ese atributo
+          # cuelga la especificidad que deja a su CSS ganar al del modelo.
           cat master/capa-movil.html >> _site/index.html
           cat "$modelo" >> _site/index.html
           printf '</body>\n</html>\n' >> _site/index.html
 
-          # Geometría ligera que consume la capa móvil (ruta relativa geo/…).
+          # Geometría ligera del mapa (31 KB). NO es opcional: el modelo la pide
+          # con URL absoluta (data-geojson-url = …github.io/canarias-datos/geo/
+          # ccaa-nuts2-10m.geojson), también cuando está incrustado en Divi. Si
+          # se mueve o se renombra, hay que cambiar esa URL; si falta, el modelo
+          # cae a Eurostat (17 MB sin comprimir).
           cp -R master/geo _site/geo
+          [ -s _site/geo/ccaa-nuts2-10m.geojson ] || { echo "::error::Falta geo/ccaa-nuts2-10m.geojson"; exit 1; }
 
           # El hub modular conserva su URL propia. Sus rutas son relativas
           # (./core/…, ./topics/…), así que funciona igual bajo /hub/.
