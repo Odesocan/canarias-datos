@@ -170,7 +170,7 @@ export const TOPIC = {
       id: "method",
       type: "method",
       title: "Cómo se construye",
-      sub: "Fuentes, denominador PPD, perspectiva de género, automatización mensual y descarga.",
+      sub: "Fuentes, denominador PPD, perspectiva de género, actualización mensual y descarga.",
     },
   ],
 
@@ -189,7 +189,7 @@ export const TOPIC = {
     },
     {
       title: "Actualización mensual",
-      body: "El IMSERSO publica entre 6 y 8 semanas después del cierre de mes. El pipeline se ejecuta automáticamente el día 5 de cada mes vía GitHub Actions. La carga a la base de datos es atómica (staging + RENAME + reinstalación de índices únicos y RLS): el dashboard nunca lee una tabla en estado intermedio.",
+      body: "El IMSERSO publica la estadística de cada mes entre seis y ocho semanas después de su cierre. Cada mes nuevo se descarga, se valida y se incorpora a la sección, que solo muestra meses ya publicados: el selector de periodo llega hasta el último disponible de cada indicador.",
     },
     {
       title: "Origen de los datos",
