@@ -617,6 +617,12 @@ build_pipeline_config <- function(base_path, cli_args = list()) {
     ppd_table      = "censo_ppd",
     dashboard_indicators = dashboard_indicator_names(),
     vars_to_model  = dashboard_indicator_names(),
+    # Proyecciones desactivadas por defecto (decision de producto, 2026-12):
+    # la seccion publica solo los meses que el SAAD ha registrado y el IMSERSO
+    # ha publicado. Con --proyectar=false el modelado deja pasar lo real tal
+    # cual y la carga borra las proyecciones que quedasen en las tablas hub.
+    # El resto de opciones de este bloque solo actuan con --proyectar=true.
+    proyectar = parse_bool(cli_value(cli_args, c("proyectar"), FALSE)),
     forecast_horizon_months = 6L,
     cv_folds       = 3L,
     min_points_cv  = 12L,

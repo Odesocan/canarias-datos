@@ -16,7 +16,11 @@
 #                                                      hub en ced_staging + resumen de cambios;
 #                                                      produccion: upsert en canendatos)
 #   --aux-tables=true/false                           (tablas intermedias a 'saad' en produccion)
-#   --horizon-end=YYYY-MM-01                          (fecha fin forecast; default = hoy + 6 meses)
+#   --proyectar=true/false                            (default false: solo datos reales del SAAD;
+#                                                      con false la carga borra las proyecciones
+#                                                      que queden en las tablas hub)
+#   --horizon-end=YYYY-MM-01                          (solo con --proyectar=true: fecha fin forecast;
+#                                                      default = hoy + 6 meses)
 #   --force-download=true/false                       (ignorar cache XLS y re-bajar todo)
 #
 # Actualizacion INCREMENTAL (lo normal): ejecuta SIN --force-download. La
@@ -81,7 +85,11 @@ main <- function() {
   log_event("INFO", glue("Proyecto: {cfg$base_path}"))
   log_event("INFO", glue("Pasos: {paste(cfg$steps, collapse = ' -> ')}"))
   log_event("INFO", glue("with-db={cfg$with_db} | anios={min(cfg$saad_years)}-{max(cfg$saad_years)}"))
-  log_event("INFO", glue("forecast horizon: {cfg$forecast_horizon_end}"))
+  if (isTRUE(cfg$proyectar)) {
+    log_event("INFO", glue("proyeccion activada | horizonte: {cfg$forecast_horizon_end}"))
+  } else {
+    log_event("INFO", "proyeccion desactivada: solo datos reales del SAAD")
+  }
 
   step_runners <- setNames(
     lapply(cfg$steps, function(step) get(paste0("run_", step), mode = "function")),

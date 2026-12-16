@@ -2,7 +2,8 @@
 # carga.R -- Salidas finales y carga atomica a Supabase
 # ===========================================================================
 # Cuaderno v2 §11.4: hub D3 con dos tablas
-#   * ced_dependencia_global: CCAA x fecha x indicadores (real + proyeccion)
+#   * ced_dependencia_global: CCAA x fecha x indicadores (solo real por defecto;
+#                             real + proyeccion con --proyectar=true)
 #   * ced_dependencia_gen:    CCAA x fecha x genero (estimacion via palanca)
 # Cuaderno v2 §6.3: la desagregacion de genero en metricas no desagregadas en
 # origen es una ESTIMACION INDICATIVA (flag origen_genero = 'estimado').

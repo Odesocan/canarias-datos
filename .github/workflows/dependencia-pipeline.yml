@@ -48,9 +48,11 @@ jobs:
       - name: Setup R
         uses: ./.github/actions/setup-r-pipeline
         with:
+          # Sin forecast/prophet/ranger/xgboost: el pipeline ya no proyecta
+          # (00_maestro.R, --proyectar=false por defecto). Si se reactiva la
+          # proyeccion, hay que volver a instalarlos aqui.
           extra-packages: >-
             stringi stringdist rvest httr2 xml2 fs digest janitor
-            forecast prophet ranger xgboost
 
       # Caché INCREMENTAL de los XLS crudos del IMSERSO. Sin esto, el runner
       # arranca limpio en cada ejecución y la extracción re-descarga TODO el
@@ -118,8 +120,6 @@ jobs:
           path: |
             Dependencia/2_transformacion/dashboard_indicators.rds
             Dependencia/3_modelado/dashboard_indicators.rds
-            Dependencia/3_modelado/seleccion_algoritmo_proyeccion_global.csv
-            Dependencia/3_modelado/seleccion_algoritmo_proyeccion_variables.csv
             Dependencia/4_carga/ced_dependencia_global.csv
             Dependencia/4_carga/ced_dependencia_gen.csv
             Dependencia/4_carga/ced_dependencia.xlsx

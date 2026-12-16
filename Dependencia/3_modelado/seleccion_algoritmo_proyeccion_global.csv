@@ -1,5 +1,0 @@
-"algoritmo";"variables_evaluadas";"variables_validas";"cobertura_media";"error_global";"candidato_global"
-"ETS";11;11;1;0,0231123462712191;TRUE
-"ARIMA";11;11;1;0,0240562071303671;TRUE
-"XGBoost";11;11;1;0,0275661672526186;TRUE
-"RF";11;11;1;0,031590842932382;TRUE

@@ -6,6 +6,11 @@
 #   Seleccion automatica por CV temporal rolling-origin (3 folds, 1 mes ahead).
 #   Proyeccion de los 10 indicadores del dashboard hasta horizonte (default
 #   ultimo mes real + 12).
+#
+# DESDE 2026-12 LA PROYECCION ESTA DESACTIVADA POR DEFECTO: sin
+# --proyectar=true, run_modelado solo propaga los datos reales del SAAD
+# (ver pass_through_real). El codigo de proyeccion se conserva para poder
+# reactivarlo, pero ni el workflow ni la web lo usan.
 # ===========================================================================
 
 suppressPackageStartupMessages({
@@ -454,12 +459,66 @@ bound_dashboard_indicators <- function(df) {
 }
 
 # ---------------------------------------------------------------------------
+# Solo datos reales (opcion por defecto: --proyectar=false)
+# ---------------------------------------------------------------------------
+# Decision de producto (2026-12): la seccion publica unicamente los meses que
+# el SAAD ha registrado y el IMSERSO ha publicado. El modelado deja pasar
+# dashboard_indicators tal cual, marcado como 'real' (fila y <var>_origen,
+# misma forma que con proyeccion), sin acotar valores: las cotas de
+# bound_dashboard_indicators() eran para las proyecciones y no deben tocar un
+# dato publicado. Como la carga borra las proyecciones que el modelado ya no
+# genera, la siguiente carga deja las tablas hub solo con datos reales.
+
+copy_raw_tables <- function(cfg) {
+  raw_keep <- list.files(cfg$transform_dir, pattern = "\\.rds$", full.names = TRUE)
+  raw_keep <- raw_keep[basename(raw_keep) != "dashboard_indicators.rds"]
+  for (p in raw_keep) {
+    file.copy(p, file.path(cfg$model_dir, basename(p)), overwrite = TRUE)
+  }
+}
+
+pass_through_real <- function(cfg, ced_real, vars) {
+  # Misma forma que la salida con proyeccion: solo ccaa, fecha y los
+  # indicadores, y solo filas con algun indicador. Las demas columnas de
+  # dashboard_indicators (ppd, tiempos parciales...) no deben pasar: la carga
+  # vuelve a unir los tiempos desde su tabla y saldrian duplicados (.x/.y).
+  # Las filas sin ningun indicador son las de Ceuta y Melilla por separado
+  # desde 2026-05; ya van agregadas en 'Ceuta y Melilla'.
+  ced_out <- ced_real |>
+    dplyr::select(dplyr::all_of(c("ccaa", "fecha", vars))) |>
+    dplyr::filter(dplyr::if_any(dplyr::all_of(vars), ~ !is.na(.x))) |>
+    dplyr::mutate(origen = "real")
+  for (v in vars) {
+    ced_out[[paste0(v, "_origen")]] <- dplyr::if_else(is.na(ced_out[[v]]), NA_character_, "real")
+  }
+  ced_out <- dplyr::arrange(ced_out, .data$ccaa, .data$fecha)
+
+  copy_raw_tables(cfg)
+  saveRDS(ced_out, file.path(cfg$model_dir, "dashboard_indicators.rds"))
+
+  # Una seleccion de algoritmo de una ejecucion con proyeccion ya no describe
+  # la salida: se retira para que nadie la lea como vigente.
+  stale <- file.path(cfg$model_dir, c(
+    "seleccion_algoritmo_proyeccion.rds",
+    "seleccion_algoritmo_proyeccion_global.csv",
+    "seleccion_algoritmo_proyeccion_variables.csv"
+  ))
+  stale <- stale[file.exists(stale)]
+  if (length(stale)) file.remove(stale)
+
+  log_series_coverage(ced_out, "dashboard_indicators (solo real)")
+  log_event("OK", sprintf(
+    "Modelado sin proyeccion: %d filas reales hasta %s (--proyectar=true para proyectar)",
+    nrow(ced_out), format(max(as.Date(ced_out$fecha), na.rm = TRUE), "%Y-%m")
+  ))
+  invisible(list(dashboard_indicators = ced_out, selection = NULL))
+}
+
+# ---------------------------------------------------------------------------
 # Pipeline principal: run_modelado
 # ---------------------------------------------------------------------------
 
 run_modelado <- function(cfg) {
-  log_event("STEP", "Iniciando modelado (multi-algoritmo, granularidad mensual)")
-
   # 1. Cargar dashboard_indicators
   ind_path <- file.path(cfg$transform_dir, "dashboard_indicators.rds")
   if (!file.exists(ind_path)) {
@@ -471,6 +530,12 @@ run_modelado <- function(cfg) {
 
   # 2. Variables a proyectar = los 10 indicadores del cuaderno §4
   vars <- intersect(cfg$vars_to_model %||% dashboard_indicator_names(), names(ced_real))
+
+  if (!isTRUE(cfg$proyectar)) {
+    log_event("STEP", "Modelado sin proyeccion: solo datos reales del SAAD")
+    return(pass_through_real(cfg, ced_real, vars))
+  }
+  log_event("STEP", "Iniciando modelado (multi-algoritmo, granularidad mensual)")
   if (length(vars) == 0) {
     log_event("WARN", "No hay indicadores en dashboard_indicators para modelar; salida = real")
     saveRDS(ced_real |> dplyr::mutate(origen = "real"),
@@ -545,11 +610,7 @@ run_modelado <- function(cfg) {
     dplyr::arrange(.data$ccaa, .data$fecha, .data$origen)
 
   # 8. Guardar dashboard_indicators con proyeccion + propagar tablas raw
-  raw_keep <- list.files(cfg$transform_dir, pattern = "\\.rds$", full.names = TRUE)
-  raw_keep <- raw_keep[basename(raw_keep) != "dashboard_indicators.rds"]
-  for (p in raw_keep) {
-    file.copy(p, file.path(cfg$model_dir, basename(p)), overwrite = TRUE)
-  }
+  copy_raw_tables(cfg)
 
   saveRDS(ced_modelado, file.path(cfg$model_dir, "dashboard_indicators.rds"))
   saveRDS(selection, file.path(cfg$model_dir, "seleccion_algoritmo_proyeccion.rds"))
