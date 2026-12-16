@@ -2,15 +2,15 @@
      CAPA MÓVIL · Canarias en Datos
      ===================================================================
      Se pega SIEMPRE ANTES del bloque de canendatos_storytelling_d3.html.
-     El orden importa por dos motivos:
+     El orden importa porque el script marca <html data-cedm="movil"> de
+     forma síncrona, antes del primer pintado. Todas las reglas de abajo
+     cuelgan de ese atributo, y eso es lo que les da más especificidad que
+     las del modelo pese a ir antes en el documento. Sin el atributo, al
+     tener la misma especificidad ganaría el modelo por ir después.
 
-     1. El desvío de la geometría tiene que estar puesto antes de que el
-        modelo lance su fetch, y el modelo lo lanza nada más ejecutarse.
-     2. El script marca <html data-cedm="movil"> de forma síncrona, antes
-        del primer pintado. Todas las reglas de abajo cuelgan de ese
-        atributo, y eso es lo que les da más especificidad que las del
-        modelo pese a ir antes en el documento. Sin el atributo, al tener
-        la misma especificidad ganaría el modelo por ir después.
+     (Hasta diciembre de 2026 esta capa también desviaba la descarga de la
+     geometría de Eurostat a la copia ligera de geo/. Ya no hace falta: el
+     modelo pide directamente esa copia, y en móvil ni la espera.)
 
      No toca el modelo: sólo añade CSS y reordena nodos que ya existen. Si
      esta capa no se carga, el modelo se comporta exactamente como hoy.
@@ -411,39 +411,15 @@
   aplica();
 
   /* =================================================================
-     A. GEOMETRÍA: 18 MB -> 31 KB
+     A. GEOMETRÍA — retirado
      =================================================================
-     El modelo pide a Eurostat NUTS_RG_01M_2021_4326_LEVL_2.geojson y se
-     queda con las 19 regiones que casan con /^ES\d{2}$/. Ese fichero son
-     18.077.469 bytes SIN comprimir —GISCO no sirve gzip, comprobado con
-     curl --compressed— o sea toda Europa a 1:1M para pintar España.
-
-     En móvil ni siquiera se llega a pintar: el modelo sustituye el mapa
-     por una lista de comunidades, pero la descarga se hace igual porque
-     la antesala de carga espera a la promesa de la geometría. Son 18 MB
-     de datos móviles para un mapa que no se dibuja.
-
-     Aquí se desvía a una copia local: las mismas 19 regiones a 1:10M,
-     coordenadas redondeadas a cuatro decimales (~11 m, de sobra para un
-     mapa de 350px) y sólo las dos propiedades que el modelo lee. 31 KB,
-     con las ocho islas de Canarias.
-
-     Si la copia local fallara se deja pasar la petición original: antes
-     una descarga cara que un mapa roto.
+     Aquí se sustituía window.fetch para desviar la geometría de Eurostat
+     (18 MB sin comprimir, toda Europa a 1:1M) a geo/ccaa-nuts2-10m.geojson
+     (31 KB). Ahora el modelo pide esa copia por su cuenta, con URL
+     absoluta, y sólo cae a Eurostat si no responde. Quitarlo evita además
+     tocar el fetch global, que incrustado en WordPress es el de toda la
+     página.
      ================================================================= */
-  var GEO_REMOTA = /gisco-services\.ec\.europa\.eu\/.*NUTS_RG_.*LEVL_2\.geojson/;
-  var GEO_LOCAL  = "geo/ccaa-nuts2-10m.geojson";
-
-  if (mqEstrecho.matches && typeof window.fetch === "function") {
-    var fetchOriginal = window.fetch.bind(window);
-    window.fetch = function (recurso, opciones) {
-      var url = typeof recurso === "string" ? recurso : (recurso && recurso.url) || "";
-      if (!GEO_REMOTA.test(url)) return fetchOriginal(recurso, opciones);
-      return fetchOriginal(GEO_LOCAL, opciones)
-        .then(function (r) { return r.ok ? r : fetchOriginal(recurso, opciones); })
-        .catch(function () { return fetchOriginal(recurso, opciones); });
-    };
-  }
 
   /* =================================================================
      B. REESTRUCTURA DEL CHASIS

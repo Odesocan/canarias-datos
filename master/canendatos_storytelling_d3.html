@@ -4,7 +4,8 @@
      data-supabase-url="https://kdpsjutsgvghdtzoskkg.supabase.co"
      data-supabase-key="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtkcHNqdXRzZ3ZnaGR0em9za2tnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjUxOTE3MzEsImV4cCI6MjA4MDc2NzczMX0.1W2H42tPmOSvVWPd65jS3m13k_M3gH_X1ifysTKppPo"
      data-supabase-schema="canendatos"
-     data-geojson-url="https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_01M_2021_4326_LEVL_2.geojson">
+     data-geojson-url="https://odesocan.github.io/canarias-datos/geo/ccaa-nuts2-10m.geojson"
+     data-geojson-fallback-url="https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_01M_2021_4326_LEVL_2.geojson">
   <style>
     /* ================================================================
        CED · Canarias en Datos · Hub D3 multi-temático
@@ -1352,9 +1353,21 @@
     return a < b ? -1 : a > b ? 1 : 0;
   }
 
+  // La geometría principal es la copia ligera publicada en GitHub Pages
+  // (master/geo/ccaa-nuts2-10m.geojson): las 19 regiones españolas a 1:10M,
+  // 31 KB. Va con URL absoluta para que funcione igual incrustada en Divi.
+  // Si no responde, se cae al NUTS-2 de Eurostat a 1:1M: toda Europa, 17 MB
+  // sin comprimir (GISCO no sirve gzip). Antes una descarga cara que un mapa
+  // roto; el filtro /^ES\d{2}$/ deja las mismas 19 regiones en los dos casos.
   function loadGeo() {
-    const url = root.getAttribute("data-geojson-url");
-    return withTimeout(d3.json(url), 12000, "geojson").then(geo => {
+    const urls = [root.getAttribute("data-geojson-url"), root.getAttribute("data-geojson-fallback-url")]
+      .filter(Boolean);
+    const intenta = i => i >= urls.length ? Promise.resolve(null)
+      : withTimeout(d3.json(urls[i]), 12000, "geojson")
+          .then(geo => (geo && Array.isArray(geo.features)) ? geo : Promise.reject(new Error("geojson vacío")))
+          .catch(() => intenta(i + 1));
+    return intenta(0).then(geo => {
+      if (!geo) return null;
       geo.features = geo.features.filter(f => /^ES\d{2}$/.test(f.properties.NUTS_ID || f.properties.id));
       return geo;
     }).catch(() => null);
@@ -1863,7 +1876,13 @@
     const wrap = els.chart; wrap.innerHTML = "";
     // En móvil, el mapa coroplético no se lee bien: usamos lista de CCAA
     if (isMobile()) { renderMobileList(wrap); return; }
-    if (!state.geo) { wrap.innerHTML = `<div class="ced-loading">No se pudo cargar la geometría. Mostrando ranking.</div>`; renderRanking(wrap); return; }
+    if (!state.geo) {
+      // Mientras la geometría llega (o si no llega) se enseña el ranking; al
+      // llegar, el bootstrap repinta y aparece el mapa.
+      const aviso = state.geoLoading ? "Cargando el mapa…" : "No se pudo cargar la geometría.";
+      wrap.innerHTML = `<div class="ced-loading">${aviso} Mostrando ranking.</div>`;
+      renderRanking(wrap); return;
+    }
 
     const w = wrap.clientWidth || 720;
     const h = 480;
@@ -2608,6 +2627,16 @@
 
     if (isMethod) { renderMethod(); return; }
 
+    // Área abierta antes de que lleguen sus filas: el bootstrap la repinta en
+    // cuanto llegan. Sin esto se leería «No hay datos», que no es verdad.
+    if (!cache) {
+      els.kpis.innerHTML = ["", "", "", ""].map(() => `
+        <div class="ced-kpi"><div class="ced-kpi-label">Cargando</div>
+        <div class="ced-kpi-value">—</div><div class="ced-kpi-note"></div></div>`).join("");
+      els.chart.innerHTML = `<div class="ced-loading">Cargando los datos de <strong>${cfg.label}</strong>…</div>`;
+      return;
+    }
+
     // Sin datos para la combinación actual: KPIs vacíos + mensaje en lugar de chart
     if (state.period == null || availablePeriodsFor(state.metric, state.gender).length === 0) {
       els.kpis.innerHTML = ["", "", "", ""].map(() => `
@@ -2623,22 +2652,35 @@
     if (state.step === "gender")    renderGender();
   }
 
-  // ====== Bootstrap: carga en paralelo ====================================
+  // ====== Bootstrap: carga en paralelo, pinta en cuanto puede ==============
+  // La geometría y las seis áreas se piden a la vez, pero la antesala sólo
+  // espera a lo que necesita la primera vista: las filas del área activa y,
+  // en escritorio, la geometría (en móvil el mapa es una lista y no la usa).
+  // El resto sigue llegando por detrás. Si alguien abre un área antes de que
+  // lleguen sus filas, ve «Cargando…» y se pinta en cuanto están.
   renderSectionTabs();
   applySectionTheme(state.section);
 
-  const geoTask = addTask("geo", "Geometría NUTS-2 (Eurostat)");
-  const sectionTasks = {};
-  Object.values(SECTIONS).forEach(cfg => {
-    sectionTasks[cfg.id] = addTask(`section-${cfg.id}`, `Datos · ${cfg.label}`);
-  });
+  let bootstrapDone = false;
+  const inicial = state.section;
+  const esperaGeo = !isMobile();
+  if (esperaGeo) addTask("geo", "Geometría del mapa");
+  addTask(`section-${inicial}`, `Datos · ${SECTIONS[inicial].label}`);
 
+  state.geoLoading = true;
   const geoPromise = loadGeo()
     .then(geo => { state.geo = geo; setTask("geo", geo ? "ok" : "err", geo ? `${geo.features.length} regiones` : "no disponible"); })
-    .catch(err => { setTask("geo","err", err.message); state.geo = null; });
+    .catch(err => { setTask("geo","err", err.message); state.geo = null; })
+    .then(() => {
+      state.geoLoading = false;
+      // Panel ya a la vista (móvil girado a horizontal, o failsafe): el
+      // ranking provisional se cambia por el mapa.
+      if (bootstrapDone && state.step === "context" && state.cache[state.section]) render();
+    });
 
-  const sectionPromises = Object.values(SECTIONS).map(cfg => {
-    return cfg.loader(cfg)
+  const sectionPromises = {};
+  Object.values(SECTIONS).forEach(cfg => {
+    sectionPromises[cfg.id] = cfg.loader(cfg)
       .then(rows => {
         state.cache[cfg.id] = { rows, error:null };
         const years = Array.from(new Set(rows.map(r => r.periodo)));
@@ -2648,6 +2690,16 @@
         console.error(`CED ${cfg.id} falló`, err);
         state.cache[cfg.id] = { rows:[], error:err };
         setTask(`section-${cfg.id}`, "err", "sin datos");
+      })
+      .then(() => {
+        // Llegan las filas de un área que ya está abierta: se guarda lo que
+        // se tocara mientras cargaba y se repinta validándolo con los datos.
+        if (!bootstrapDone || state.section !== cfg.id) return;
+        persistSectionState();
+        restoreSectionState(cfg.id);
+        syncStoryNavActive();
+        renderShellForSection();
+        render();
       });
   });
 
@@ -2659,7 +2711,6 @@
     finishBootstrap();
   }, 18000);
 
-  let bootstrapDone = false;
   function finishBootstrap() {
     if (bootstrapDone) return;
     bootstrapDone = true;
@@ -2675,7 +2726,7 @@
     setTimeout(hideBootstrap, 250);
   }
 
-  Promise.all([geoPromise, ...sectionPromises])
+  Promise.all([sectionPromises[inicial], esperaGeo ? geoPromise : null])
     .then(finishBootstrap)
     .catch(err => { console.error("CED bootstrap promise.all rechazada", err); finishBootstrap(); });
 
